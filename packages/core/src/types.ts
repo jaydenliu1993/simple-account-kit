@@ -4,7 +4,7 @@
  * Zero Node.js or DOM dependencies.
  */
 
-export const SIMPLE_ACCOUNT_KIT_VERSION = '1.0.0';
+export const SIMPLE_ACCOUNT_KIT_VERSION = '1.0.1';
 
 // ============================================================
 // 1. Error Diagnostics

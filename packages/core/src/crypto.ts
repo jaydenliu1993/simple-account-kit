@@ -283,7 +283,9 @@ export async function createAccountKeyBundle(
   const spki = new Uint8Array(await subtle().exportKey('spki', keyPair.publicKey));
   const pkcs8 = new Uint8Array(await subtle().exportKey('pkcs8', keyPair.privateKey));
   const wrappedUmkEnv = await encryptBytesAesGcm(umkBytes, kek);
-  const wrappedPrivEnv = await encryptBytesAesGcm(pkcs8, kek);
+  // Wrap PKCS#8 private key with UMK (bit-for-bit compatible with SimpleWell, SimpleLedger & simple-sync-kit):
+  // changing password only needs to re-wrap UMK while wrapped_private_key stays valid!
+  const wrappedPrivEnv = await encryptBytesAesGcm(pkcs8, umkBytes);
 
   return {
     bundle: {
@@ -315,7 +317,15 @@ export async function unlockAccountKeyring(params: {
   let privateKeyPkcs8B64: string | undefined;
   if (bundle.wrapped_private_key) {
     try {
-      const pkcs8 = await decryptBytesAesGcm(decodeEnvelopeString(bundle.wrapped_private_key), kek);
+      const env = decodeEnvelopeString(bundle.wrapped_private_key);
+      let pkcs8: Uint8Array;
+      try {
+        // Primary standard: wrapped under UMK (compatible with SimpleWell, SimpleLedger & simple-sync-kit)
+        pkcs8 = await decryptBytesAesGcm(env, umkBytes);
+      } catch {
+        // Fallback: wrapped under KEK
+        pkcs8 = await decryptBytesAesGcm(env, kek);
+      }
       privateKeyPkcs8B64 = bytesToBase64(pkcs8);
       privateKey = await subtle().importKey('pkcs8', bs(pkcs8), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, [
         'decrypt',
@@ -347,16 +357,16 @@ export async function rewrapKeyringWithNewPassword(
 ): Promise<AccountKeyBundle> {
   const kdfSalt = randomBase64(16);
   const newKek = await deriveKeyBytesFromPassword(newPassword, kdfSalt, iterations);
-  const wrappedUmk = encodeEnvelopeString(await encryptBytesAesGcm(base64ToBytes(keyring.umkB64), newKek));
+  const umkBytes = base64ToBytes(keyring.umkB64);
+  const wrappedUmk = encodeEnvelopeString(await encryptBytesAesGcm(umkBytes, newKek));
 
   let publicKey = keyring.publicKeyB64 || '';
   let wrappedPrivateKey = '';
   if (keyring.privateKeyPkcs8B64) {
     wrappedPrivateKey = encodeEnvelopeString(
-      await encryptBytesAesGcm(base64ToBytes(keyring.privateKeyPkcs8B64), newKek),
+      await encryptBytesAesGcm(base64ToBytes(keyring.privateKeyPkcs8B64), umkBytes),
     );
   } else {
-    // Generate a fresh RSA keypair if legacy account did not have one yet
     const fresh = await subtle().generateKey(
       { name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
       true,
@@ -364,7 +374,7 @@ export async function rewrapKeyringWithNewPassword(
     );
     publicKey = bytesToBase64(new Uint8Array(await subtle().exportKey('spki', fresh.publicKey)));
     const pkcs8 = new Uint8Array(await subtle().exportKey('pkcs8', fresh.privateKey));
-    wrappedPrivateKey = encodeEnvelopeString(await encryptBytesAesGcm(pkcs8, newKek));
+    wrappedPrivateKey = encodeEnvelopeString(await encryptBytesAesGcm(pkcs8, umkBytes));
   }
 
   return {
