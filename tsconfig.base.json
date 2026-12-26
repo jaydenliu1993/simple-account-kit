@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "composite": true,
+    "jsx": "react-jsx",
+    "baseUrl": ".",
+    "paths": {
+      "@simple-account-kit/core": ["./packages/core/src/index.ts"],
+      "@simple-account-kit/sqlite": ["./packages/sqlite/src/index.ts"],
+      "@simple-account-kit/react-headless": ["./packages/react-headless/src/index.ts"],
+      "@simple-account-kit/react-ui": ["./packages/react-ui/src/index.ts"]
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@simple-account-kit/sqlite",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@simple-account-kit/core": "*"
+  }
+}

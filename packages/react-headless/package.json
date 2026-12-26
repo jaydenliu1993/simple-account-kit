@@ -1,0 +1,10 @@
+{
+  "name": "@simple-account-kit/react-headless",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@simple-account-kit/core": "*"
+  }
+}
