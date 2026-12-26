@@ -85,7 +85,40 @@ function useAccountSession(actions) {
     },
     [actions]
   );
-  return { busy, error, notice, setError, setNotice, login, register, logout: actions.logout, pullCloudAccounts, resetLocalPassword };
+  const resetLocalState = react.useCallback(
+    async (confirmPhrase) => {
+      if (!actions.resetLocalState) return { ok: false, message: "\u672A\u542F\u7528\u672C\u673A\u521D\u59CB\u5316" };
+      setBusy(true);
+      setError("");
+      setNotice("");
+      try {
+        const res = await actions.resetLocalState(confirmPhrase);
+        if (res.ok) setNotice(res.message || "\u672C\u673A\u72B6\u6001\u5DF2\u521D\u59CB\u5316");
+        else setError(res.message || "\u521D\u59CB\u5316\u5931\u8D25");
+        return res;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        return { ok: false, message: msg };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [actions]
+  );
+  return {
+    busy,
+    error,
+    notice,
+    setError,
+    setNotice,
+    login,
+    register,
+    logout: actions.logout,
+    pullCloudAccounts,
+    resetLocalPassword,
+    resetLocalState
+  };
 }
 function useBookSharingDraft({ book, accounts, onSave }) {
   const [visibility, setVisibility] = react.useState(book.visibility);
@@ -141,7 +174,76 @@ function useBookTransferDraft({ book, accounts, onTransfer }) {
   }, [book.id, keepOldOwnerRole, onTransfer, targetAccountId]);
   return { candidates, targetAccountId, setTargetAccountId, keepOldOwnerRole, setKeepOldOwnerRole, saving, submit };
 }
+function useAccountSecurity(actions) {
+  const [busy, setBusy] = react.useState(false);
+  const [error, setError] = react.useState("");
+  const [notice, setNotice] = react.useState("");
+  const changePassword = react.useCallback(
+    async (oldPassword, newPassword) => {
+      setBusy(true);
+      setError("");
+      setNotice("");
+      try {
+        const res = await actions.changePassword(oldPassword, newPassword);
+        if (res.ok) setNotice(res.message || "\u5BC6\u7801\u4FEE\u6539\u6210\u529F");
+        else setError(res.message || "\u5BC6\u7801\u4FEE\u6539\u5931\u8D25");
+        return res;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        return { ok: false, message: msg };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [actions]
+  );
+  const deleteSelfAccount = react.useCallback(
+    async (confirmPassword) => {
+      if (!actions.deleteSelfAccount) return { ok: false, message: "\u672A\u542F\u7528\u8D26\u53F7\u6CE8\u9500\u529F\u80FD" };
+      setBusy(true);
+      setError("");
+      setNotice("");
+      try {
+        const res = await actions.deleteSelfAccount(confirmPassword);
+        if (res.ok) setNotice(res.message || "\u8D26\u53F7\u5DF2\u6CE8\u9500");
+        else setError(res.message || "\u8D26\u53F7\u6CE8\u9500\u5931\u8D25");
+        return res;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        return { ok: false, message: msg };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [actions]
+  );
+  const resetLocalState = react.useCallback(
+    async (confirmPhrase) => {
+      if (!actions.resetLocalState) return { ok: false, message: "\u672A\u542F\u7528\u672C\u673A\u521D\u59CB\u5316" };
+      setBusy(true);
+      setError("");
+      setNotice("");
+      try {
+        const res = await actions.resetLocalState(confirmPhrase);
+        if (res.ok) setNotice(res.message || "\u672C\u673A\u6570\u636E\u5DF2\u521D\u59CB\u5316");
+        else setError(res.message || "\u672C\u673A\u521D\u59CB\u5316\u5931\u8D25");
+        return res;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        return { ok: false, message: msg };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [actions]
+  );
+  return { busy, error, notice, setError, setNotice, changePassword, deleteSelfAccount, resetLocalState };
+}
 
+exports.useAccountSecurity = useAccountSecurity;
 exports.useAccountSession = useAccountSession;
 exports.useBookSharingDraft = useBookSharingDraft;
 exports.useBookTransferDraft = useBookTransferDraft;

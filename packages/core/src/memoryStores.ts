@@ -85,6 +85,12 @@ export class MemoryAccountStore implements IAccountStore {
   setKv(key: string, value: string): void {
     this.kv.set(key, value);
   }
+
+  clearAll(): void {
+    this.accounts.clear();
+    this.tombstones.clear();
+    this.kv.clear();
+  }
 }
 
 export class MemoryBookStore implements IBookStore {
@@ -219,5 +225,14 @@ export class MemoryBookStore implements IBookStore {
 
   setUuidAliases(map: Record<string, string>): void {
     this.uuidAliases = { ...map };
+  }
+
+  clearAll(): void {
+    this.books.clear();
+    this.grants.clear();
+    this.recordTombstones.clear();
+    this.aclByUser.clear();
+    this.archivedTs = {};
+    this.uuidAliases = {};
   }
 }

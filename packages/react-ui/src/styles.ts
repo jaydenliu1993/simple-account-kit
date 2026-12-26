@@ -53,6 +53,11 @@ export const SIMPLE_ACCOUNT_BASE_CSS = `
 .sak-alert[data-tone="danger"] { color: var(--sak-danger); border-color: color-mix(in srgb, var(--sak-danger) 40%, var(--sak-border)); }
 .sak-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 60; }
 .sak-dialog { width: min(480px, 100%); max-height: 90vh; overflow: auto; }
+.sak-subpanel { padding: 12px; border-radius: 10px; background: var(--sak-surface); border: 1px solid var(--sak-border); display: flex; flex-direction: column; gap: 10px; }
+.sak-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.sak-avatar-dot { width: 12px; height: 12px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+.sak-swatch { width: 22px; height: 22px; border-radius: 999px; border: 2px solid transparent; cursor: pointer; padding: 0; }
+.sak-swatch[data-active="true"] { border-color: var(--sak-text); transform: scale(1.08); }
 `;
 
 export function injectSimpleAccountStyles(): void {

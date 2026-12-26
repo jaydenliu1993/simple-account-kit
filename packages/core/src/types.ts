@@ -4,7 +4,7 @@
  * Zero Node.js or DOM dependencies.
  */
 
-export const SIMPLE_ACCOUNT_KIT_VERSION = '1.0.1';
+export const SIMPLE_ACCOUNT_KIT_VERSION = '1.1.0';
 
 // ============================================================
 // 1. Error Diagnostics
@@ -286,6 +286,29 @@ export interface BookIdentityMergeCandidate {
   reason: 'same_name_and_owner' | 'same_shared_name';
 }
 
+export interface BookDedupExecutionItem extends BookIdentityMergeCandidate {
+  archived_at: string;
+}
+
+export interface BookDedupExecutionResult {
+  merged_count: number;
+  merged: BookDedupExecutionItem[];
+}
+
+export interface FactoryResetOptions {
+  confirmPhrase: string;
+  /** Optional hook invoked BEFORE local account/book stores are cleared (e.g. export pre-reset backup). */
+  onBeforeReset?: () => void | Promise<void>;
+  /** Optional hook invoked AFTER local account/book stores are cleared (e.g. wipe domain tables & sync targets). */
+  onAfterReset?: () => void | Promise<void>;
+}
+
+export interface FactoryResetResult {
+  cleared_accounts: number;
+  cleared_books: number;
+  reset_at: string;
+}
+
 // ============================================================
 // 6. Offline Share Package
 // ============================================================
@@ -319,6 +342,7 @@ export interface IAccountStore {
 
   getKv?(key: string): string | null;
   setKv?(key: string, value: string): void;
+  clearAll?(): void;
   persist?(): void | Promise<void>;
 }
 
@@ -349,6 +373,7 @@ export interface IBookStore {
   getUuidAliases(): Record<string, string>;
   setUuidAliases(map: Record<string, string>): void;
 
+  clearAll?(): void;
   persist?(): void | Promise<void>;
 }
 

@@ -243,5 +243,74 @@ describe('Books RBAC, Sharing, Visibility Conversion, Ownership Transfer, Anti-T
     const bkStore = new SqlBookStore(mockSql);
     expect(accStore.listAccounts()).toEqual([]);
     expect(bkStore.listBooks()).toEqual([]);
+
+    // Verify clearAll() issues clean DELETE statements without throwing
+    const beforeClear = ran.length;
+    accStore.clearAll();
+    bkStore.clearAll();
+    expect(ran.slice(beforeClear).some((s) => s.includes('DELETE FROM sak_accounts'))).toBe(true);
+    expect(ran.slice(beforeClear).some((s) => s.includes('DELETE FROM sak_books'))).toBe(true);
+  });
+
+  it('executes idempotent book deduplication merging grants, tombstones, UUID aliases, and preserving distinct owners', async () => {
+    const accountStore = new MemoryAccountStore();
+    const bookStore = new MemoryBookStore();
+    const accounts = new AccountManager({ store: accountStore, bookStore });
+    const books = new BookAccessManager(accountStore, bookStore);
+
+    const admin = await accounts.ensureDefaultAdmin({ password: 'AdminPass#1' });
+    await accounts.login('admin', 'AdminPass#1');
+    const wife = await accounts.adminCreateAccount({ username: 'wife', password: 'WifePass#1', display_name: 'Wife' });
+
+    // Seed two duplicate active books owned by admin with the same name (simulating offline dual-device creation)
+    const keepBook = await books.createBook(admin.id, { name: '家庭账本', book_uuid: 'aaaa-family' });
+    bookStore.insertBook({
+      id: 'dup-book-id',
+      book_uuid: 'zzzz-family',
+      name: '家庭账本',
+      owner_account_id: admin.id,
+      visibility: 'shared',
+      is_default: false,
+      is_archived: false,
+      book_key_b64: 'dup-key',
+      sharing_updated_at: '2026-12-26 10:00:00.000',
+      updated_at: '2026-12-26 10:00:00.000',
+      created_at: '2026-12-26 10:00:00.000',
+    });
+    bookStore.replaceBookGrants('dup-book-id', [
+      { book_id: 'dup-book-id', account_id: admin.id, role: 'owner' },
+      { book_id: 'dup-book-id', account_id: wife.id, role: 'editor' },
+    ]);
+    bookStore.upsertRecordTombstone({
+      book_id: 'dup-book-id',
+      record_key: 'rec-deleted-in-dup',
+      deleted_at: '2026-12-26 11:00:00.000',
+    });
+
+    // Wife also has her own private book named '家庭账本' — MUST NOT be merged with admin's book!
+    const wifeOwnBook = await books.createBook(wife.id, { name: '家庭账本', book_uuid: 'wwww-wife-family' });
+
+    const movedPairs: Array<[string, string]> = [];
+    const res1 = await books.executeBookDeduplication((c) => {
+      movedPairs.push([c.duplicate_book_id, c.keep_book_id]);
+    });
+
+    expect(res1.merged_count).toBe(1);
+    expect(movedPairs).toEqual([['dup-book-id', keepBook.id]]);
+    expect(bookStore.findBookById('dup-book-id')?.is_archived).toBe(true);
+    expect(bookStore.findBookById('dup-book-id')?.pending_push).toBe(true);
+    expect(books.resolveBookUuid('zzzz-family')).toBe('aaaa-family');
+    // Collaborator grant + tombstone preserved onto canonical book
+    expect(books.getBookRole(wife.id, keepBook.id)).toBe('editor');
+    expect(bookStore.listRecordTombstones(keepBook.id).some((t) => t.record_key === 'rec-deleted-in-dup')).toBe(true);
+    // Wife's own distinct-owner book remains untouched
+    expect(bookStore.findBookById(wifeOwnBook.id)?.is_archived).toBe(false);
+
+    // Re-running deduplication MUST be a guaranteed 0-op
+    const res2 = await books.executeBookDeduplication(() => {
+      throw new Error('should not be called on second run');
+    });
+    expect(res2.merged_count).toBe(0);
+    expect(res2.merged).toEqual([]);
   });
 });

@@ -2,7 +2,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach } from 'vitest';
-import { AccountAdminPanel, BookSharingModal, BookTransferModal, LoginPanel } from '@simple-account-kit/react-ui';
+import {
+  AccountAdminPanel,
+  AccountSecurityPanel,
+  BookSharingModal,
+  BookTransferModal,
+  LoginPanel,
+} from '@simple-account-kit/react-ui';
 import type { AccountPublicProfile, BookWithAccess } from '@simple-account-kit/core';
 
 afterEach(() => cleanup());
@@ -95,19 +101,94 @@ describe('simple-account-kit React UI', () => {
 
     cleanup();
     const createAccount = vi.fn(async () => ({ ok: true }));
+    const updateAccount = vi.fn(async () => ({ ok: true }));
     render(
       <AccountAdminPanel
         accounts={accounts}
         currentAccountId="a1"
         createAccount={createAccount}
-        updateAccount={async () => ({ ok: true })}
+        updateAccount={updateAccount}
         deleteAccount={async () => ({ ok: true })}
         theme="light"
       />,
     );
+
+    // Inline full-member editor: edit liuzhe display name, color swatch, and reset password with mismatch validation
+    const editButtons = screen.getAllByRole('button', { name: '编辑 / 改密' });
+    fireEvent.click(editButtons[1]); // liuzhe
+    fireEvent.change(screen.getByLabelText('编辑显示昵称'), { target: { value: '刘喆-升级版' } });
+    fireEvent.click(screen.getByLabelText('选择颜色 #6366F1'));
+    fireEvent.change(screen.getByPlaceholderText('留空则不修改密码'), { target: { value: 'NewPass#9' } });
+    fireEvent.change(screen.getByPlaceholderText('再次输入新密码'), { target: { value: 'Mismatch#0' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    expect(screen.getByRole('alert').textContent).toContain('不一致');
+    expect(updateAccount).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByPlaceholderText('再次输入新密码'), { target: { value: 'NewPass#9' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() =>
+      expect(updateAccount).toHaveBeenCalledWith({
+        account_id: 'a2',
+        username: 'liuzhe',
+        display_name: '刘喆-升级版',
+        avatar_color: '#6366F1',
+        system_role: 'member',
+        new_password: 'NewPass#9',
+      }),
+    );
+
+    // Create new member
     fireEvent.change(screen.getByPlaceholderText('新账号名'), { target: { value: 'dad' } });
     fireEvent.change(screen.getByPlaceholderText('初始密码(>=6位)'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: '新增账号' }));
     await waitFor(() => expect(createAccount).toHaveBeenCalled());
+  });
+
+  it('AccountSecurityPanel supports self-service password change, deletion protection on default admin, and local reset', async () => {
+    const changePassword = vi.fn(async () => ({ ok: true }));
+    const deleteSelfAccount = vi.fn(async () => ({ ok: true }));
+    const resetLocalState = vi.fn(async () => ({ ok: true }));
+
+    // Default admin sees deletion protection notice
+    render(
+      <AccountSecurityPanel
+        account={accounts[0]}
+        changePassword={changePassword}
+        deleteSelfAccount={deleteSelfAccount}
+        resetLocalState={resetLocalState}
+        theme="light"
+      />,
+    );
+    expect(screen.getByText(/默认管理员账号受系统保护/)).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText('输入当前密码'), { target: { value: 'OldPass#1' } });
+    fireEvent.change(screen.getByPlaceholderText('输入新密码'), { target: { value: 'NewPass#2' } });
+    fireEvent.change(screen.getByPlaceholderText('再次输入新密码'), { target: { value: 'Wrong#3' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认修改密码' }));
+    expect(screen.getByRole('alert').textContent).toContain('不一致');
+    expect(changePassword).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByPlaceholderText('再次输入新密码'), { target: { value: 'NewPass#2' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认修改密码' }));
+    await waitFor(() => expect(changePassword).toHaveBeenCalledWith('OldPass#1', 'NewPass#2'));
+
+    // Normal member can self-delete with password confirmation & run factory reset
+    cleanup();
+    render(
+      <AccountSecurityPanel
+        account={accounts[1]}
+        changePassword={changePassword}
+        deleteSelfAccount={deleteSelfAccount}
+        resetLocalState={resetLocalState}
+        theme="light"
+      />,
+    );
+    fireEvent.change(screen.getByPlaceholderText('输入当前密码以确认注销'), { target: { value: 'MyPass#1' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认注销账号' }));
+    await waitFor(() => expect(deleteSelfAccount).toHaveBeenCalledWith('MyPass#1'));
+
+    fireEvent.change(screen.getByPlaceholderText('输入 RESET 或 初始化 以确认'), { target: { value: '初始化' } });
+    fireEvent.click(screen.getByRole('button', { name: '执行本机初始化' }));
+    await waitFor(() => expect(resetLocalState).toHaveBeenCalledWith('初始化'));
   });
 });

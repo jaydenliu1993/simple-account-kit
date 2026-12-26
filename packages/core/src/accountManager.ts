@@ -19,6 +19,8 @@ import {
   type AccountAuthSnapshot,
   type AccountPublicProfile,
   type AccountRecord,
+  type FactoryResetOptions,
+  type FactoryResetResult,
   type IAccountStore,
   type IBookStore,
   type SystemRole,
@@ -471,6 +473,61 @@ export class AccountManager {
     return {
       account: toPublicAccountProfile(this.store.findAccountById(target.id)!),
       backup_file: backupFile,
+    };
+  }
+
+  /**
+   * Clean cross-platform local factory reset ("本机初始化"):
+   * Wipes local accounts, tombstones, books, grants, ACL state, and logs out cleanly so
+   * desktop/mobile/PWA devices can re-pair or pull fresh cloud accounts after a broken setup or 401 loop.
+   */
+  async resetLocalState(options: FactoryResetOptions): Promise<FactoryResetResult> {
+    const phrase = String(options?.confirmPhrase || '').trim();
+    if (phrase.toUpperCase() !== 'RESET' && phrase !== '初始化') {
+      throw new AccountError({
+        code: 'VALIDATION_ERROR',
+        message: '本机初始化需输入确认口令 RESET 或 初始化',
+      });
+    }
+
+    await options.onBeforeReset?.();
+
+    const clearedAccounts = this.store.listAccounts().length;
+    const clearedBooks = this.bookStore ? this.bookStore.listBooks({ includeArchived: true }).length : 0;
+
+    if (this.store.clearAll) {
+      this.store.clearAll();
+    } else {
+      for (const acc of this.store.listAccounts()) {
+        this.store.deleteAccount(acc.id);
+      }
+      for (const t of this.store.listDeletedTombstones()) {
+        this.store.removeDeletedTombstone(t.username, t.member_uuid);
+      }
+    }
+
+    if (this.bookStore) {
+      if (this.bookStore.clearAll) {
+        this.bookStore.clearAll();
+      } else {
+        for (const b of this.bookStore.listBooks({ includeArchived: true })) {
+          this.bookStore.replaceBookGrants(b.id, []);
+          this.bookStore.updateBook(b.id, { is_archived: true, pending_push: false });
+        }
+        this.bookStore.setArchivedTimestamps({});
+        this.bookStore.setUuidAliases({});
+      }
+    }
+
+    this.logout();
+    await this.store.persist?.();
+    await this.bookStore?.persist?.();
+    await options.onAfterReset?.();
+
+    return {
+      cleared_accounts: clearedAccounts,
+      cleared_books: clearedBooks,
+      reset_at: nextMonotonicTimestamp(),
     };
   }
 

@@ -72,6 +72,7 @@ interface IAccountStore {
     removeDeletedTombstone(username: string, memberUuid?: string): void;
     getKv?(key: string): string | null;
     setKv?(key: string, value: string): void;
+    clearAll?(): void;
     persist?(): void | Promise<void>;
 }
 interface IBookStore {
@@ -97,6 +98,7 @@ interface IBookStore {
     setArchivedTimestamps(map: Record<string, string>): void;
     getUuidAliases(): Record<string, string>;
     setUuidAliases(map: Record<string, string>): void;
+    clearAll?(): void;
     persist?(): void | Promise<void>;
 }
 
@@ -133,6 +135,7 @@ declare class SqlAccountStore implements IAccountStore {
     removeDeletedTombstone(username: string, memberUuid?: string): void;
     getKv(key: string): string | null;
     setKv(key: string, value: string): void;
+    clearAll(): void;
     persist(): void | Promise<void>;
 }
 declare class SqlBookStore implements IBookStore {
@@ -160,6 +163,7 @@ declare class SqlBookStore implements IBookStore {
     setArchivedTimestamps(map: Record<string, string>): void;
     getUuidAliases(): Record<string, string>;
     setUuidAliases(map: Record<string, string>): void;
+    clearAll(): void;
     persist(): void | Promise<void>;
     private readJsonKv;
     private writeJsonKv;

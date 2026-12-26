@@ -25,6 +25,8 @@ import {
 import {
   AccountError,
   type AccountRecord,
+  type BookDedupExecutionItem,
+  type BookDedupExecutionResult,
   type BookIdentityMergeCandidate,
   type BookMemberGrant,
   type BookMemberGrantView,
@@ -629,6 +631,92 @@ export class BookAccessManager {
       }
     }
     return candidates;
+  }
+
+  /**
+   * Execute all deduplication candidates deterministically & idempotently:
+   * - Calls host `onMergeDuplicate` so domain records (transactions / visits / exams) move into `keep_book_id`.
+   * - Merges member grants & anti-resurrection record tombstones into `keep_book_id`.
+   * - Archives `duplicate_book_id` with monotonic timestamp + `pending_push: true` and registers `duplicate_uuid -> keep_uuid` alias.
+   * Re-running after completion is guaranteed to be a 0-op (`merged_count: 0`).
+   */
+  async executeBookDeduplication(
+    onMergeDuplicate?: (candidate: BookIdentityMergeCandidate) => void | Promise<void>,
+  ): Promise<BookDedupExecutionResult> {
+    const candidates = this.planBookDeduplication();
+    if (candidates.length === 0) {
+      return { merged_count: 0, merged: [] };
+    }
+
+    const merged: BookDedupExecutionItem[] = [];
+    for (const candidate of candidates) {
+      const keep = this.bookStore.findBookById(candidate.keep_book_id);
+      const dup = this.bookStore.findBookById(candidate.duplicate_book_id);
+      if (!keep || keep.is_archived || !dup || dup.is_archived) continue;
+
+      await onMergeDuplicate?.(candidate);
+
+      // Merge member grants (never downgrade owner or existing editor -> viewer)
+      const keepGrants = this.bookStore.listBookGrants(keep.id);
+      const keepByAcc = new Map(keepGrants.map((g) => [g.account_id, g]));
+      let grantsChanged = false;
+      for (const g of this.bookStore.listBookGrants(dup.id)) {
+        if (g.account_id === keep.owner_account_id) continue;
+        const existing = keepByAcc.get(g.account_id);
+        const normalizedRole: BookRole = g.role === 'viewer' ? 'viewer' : 'editor';
+        if (!existing) {
+          keepByAcc.set(g.account_id, {
+            book_id: keep.id,
+            account_id: g.account_id,
+            role: normalizedRole,
+            granted_at: g.granted_at,
+          });
+          grantsChanged = true;
+        } else if (existing.role === 'viewer' && normalizedRole === 'editor') {
+          keepByAcc.set(g.account_id, { ...existing, role: 'editor' });
+          grantsChanged = true;
+        }
+      }
+      if (grantsChanged) {
+        this.bookStore.replaceBookGrants(keep.id, [...keepByAcc.values()]);
+      }
+
+      // Preserve anti-resurrection record tombstones from duplicate into canonical book
+      for (const tomb of this.bookStore.listRecordTombstones(dup.id)) {
+        this.bookStore.upsertRecordTombstone({
+          book_id: keep.id,
+          record_key: tomb.record_key,
+          deleted_at: tomb.deleted_at,
+        });
+      }
+
+      const dupBase = dup.updated_at > dup.sharing_updated_at ? dup.updated_at : dup.sharing_updated_at;
+      const archivedAt = nextMonotonicTimestamp(dupBase);
+      this.bookStore.updateBook(dup.id, {
+        is_archived: true,
+        updated_at: archivedAt,
+        pending_push: true,
+      });
+      this.recordBookArchivedTs(dup.book_uuid, archivedAt);
+      this.registerBookUuidAlias(dup.book_uuid, keep.book_uuid);
+
+      const keepNextTs = nextMonotonicTimestamp(keep.updated_at > archivedAt ? keep.updated_at : archivedAt);
+      this.bookStore.updateBook(keep.id, {
+        visibility: keep.visibility === 'shared' || dup.visibility === 'shared' ? 'shared' : 'private',
+        updated_at: keepNextTs,
+        pending_push: true,
+      });
+
+      merged.push({
+        ...candidate,
+        archived_at: archivedAt,
+      });
+    }
+
+    if (merged.length > 0) {
+      await this.bookStore.persist?.();
+    }
+    return { merged_count: merged.length, merged };
   }
 
   // ============================================================

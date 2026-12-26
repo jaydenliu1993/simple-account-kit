@@ -96,6 +96,10 @@ interface AccountSessionActions {
         ok: boolean;
         message?: string;
     }>;
+    resetLocalState?(confirmPhrase: string): Promise<{
+        ok: boolean;
+        message?: string;
+    }>;
 }
 declare function useAccountSession(actions: AccountSessionActions): {
     busy: boolean;
@@ -122,6 +126,10 @@ declare function useAccountSession(actions: AccountSessionActions): {
         merged?: number;
     }>;
     resetLocalPassword: (input: LocalPasswordResetInput) => Promise<{
+        ok: boolean;
+        message?: string;
+    }>;
+    resetLocalState: (confirmPhrase: string) => Promise<{
         ok: boolean;
         message?: string;
     }>;
@@ -181,6 +189,39 @@ interface AccountAdminActions {
         message?: string;
     }>;
 }
+interface AccountSecurityActions {
+    changePassword(oldPassword: string, newPassword: string): Promise<{
+        ok: boolean;
+        message?: string;
+    }>;
+    deleteSelfAccount?(confirmPassword: string): Promise<{
+        ok: boolean;
+        message?: string;
+    }>;
+    resetLocalState?(confirmPhrase: string): Promise<{
+        ok: boolean;
+        message?: string;
+    }>;
+}
+declare function useAccountSecurity(actions: AccountSecurityActions): {
+    busy: boolean;
+    error: string;
+    notice: string;
+    setError: react.Dispatch<react.SetStateAction<string>>;
+    setNotice: react.Dispatch<react.SetStateAction<string>>;
+    changePassword: (oldPassword: string, newPassword: string) => Promise<{
+        ok: boolean;
+        message?: string;
+    }>;
+    deleteSelfAccount: (confirmPassword: string) => Promise<{
+        ok: boolean;
+        message?: string;
+    }>;
+    resetLocalState: (confirmPhrase: string) => Promise<{
+        ok: boolean;
+        message?: string;
+    }>;
+};
 
-export { useAccountSession, useBookSharingDraft, useBookTransferDraft };
-export type { AccountAdminActions, AccountSessionActions, BookSharingDraftOptions, BookTransferDraftOptions };
+export { useAccountSecurity, useAccountSession, useBookSharingDraft, useBookTransferDraft };
+export type { AccountAdminActions, AccountSecurityActions, AccountSessionActions, BookSharingDraftOptions, BookTransferDraftOptions };

@@ -19,6 +19,7 @@ export interface AccountSessionActions {
   logout(): Promise<void> | void;
   pullCloudAccounts?(): Promise<{ ok: boolean; message?: string; merged?: number }>;
   resetLocalPassword?(input: LocalPasswordResetInput): Promise<{ ok: boolean; message?: string }>;
+  resetLocalState?(confirmPhrase: string): Promise<{ ok: boolean; message?: string }>;
 }
 
 export function useAccountSession(actions: AccountSessionActions) {
@@ -108,7 +109,41 @@ export function useAccountSession(actions: AccountSessionActions) {
     [actions],
   );
 
-  return { busy, error, notice, setError, setNotice, login, register, logout: actions.logout, pullCloudAccounts, resetLocalPassword };
+  const resetLocalState = useCallback(
+    async (confirmPhrase: string) => {
+      if (!actions.resetLocalState) return { ok: false, message: '未启用本机初始化' };
+      setBusy(true);
+      setError('');
+      setNotice('');
+      try {
+        const res = await actions.resetLocalState(confirmPhrase);
+        if (res.ok) setNotice(res.message || '本机状态已初始化');
+        else setError(res.message || '初始化失败');
+        return res;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        return { ok: false, message: msg };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [actions],
+  );
+
+  return {
+    busy,
+    error,
+    notice,
+    setError,
+    setNotice,
+    login,
+    register,
+    logout: actions.logout,
+    pullCloudAccounts,
+    resetLocalPassword,
+    resetLocalState,
+  };
 }
 
 export interface BookSharingDraftOptions {
@@ -189,4 +224,83 @@ export interface AccountAdminActions {
   createAccount(input: { username: string; password: string; display_name?: string; avatar_color?: string; system_role?: SystemRole }): Promise<{ ok: boolean; message?: string }>;
   updateAccount(input: { account_id: string; username?: string; display_name?: string; avatar_color?: string; system_role?: SystemRole; new_password?: string }): Promise<{ ok: boolean; message?: string }>;
   deleteAccount(accountId: string): Promise<{ ok: boolean; message?: string }>;
+}
+
+export interface AccountSecurityActions {
+  changePassword(oldPassword: string, newPassword: string): Promise<{ ok: boolean; message?: string }>;
+  deleteSelfAccount?(confirmPassword: string): Promise<{ ok: boolean; message?: string }>;
+  resetLocalState?(confirmPhrase: string): Promise<{ ok: boolean; message?: string }>;
+}
+
+export function useAccountSecurity(actions: AccountSecurityActions) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const changePassword = useCallback(
+    async (oldPassword: string, newPassword: string) => {
+      setBusy(true);
+      setError('');
+      setNotice('');
+      try {
+        const res = await actions.changePassword(oldPassword, newPassword);
+        if (res.ok) setNotice(res.message || '密码修改成功');
+        else setError(res.message || '密码修改失败');
+        return res;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        return { ok: false, message: msg };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [actions],
+  );
+
+  const deleteSelfAccount = useCallback(
+    async (confirmPassword: string) => {
+      if (!actions.deleteSelfAccount) return { ok: false, message: '未启用账号注销功能' };
+      setBusy(true);
+      setError('');
+      setNotice('');
+      try {
+        const res = await actions.deleteSelfAccount(confirmPassword);
+        if (res.ok) setNotice(res.message || '账号已注销');
+        else setError(res.message || '账号注销失败');
+        return res;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        return { ok: false, message: msg };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [actions],
+  );
+
+  const resetLocalState = useCallback(
+    async (confirmPhrase: string) => {
+      if (!actions.resetLocalState) return { ok: false, message: '未启用本机初始化' };
+      setBusy(true);
+      setError('');
+      setNotice('');
+      try {
+        const res = await actions.resetLocalState(confirmPhrase);
+        if (res.ok) setNotice(res.message || '本机数据已初始化');
+        else setError(res.message || '本机初始化失败');
+        return res;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        return { ok: false, message: msg };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [actions],
+  );
+
+  return { busy, error, notice, setError, setNotice, changePassword, deleteSelfAccount, resetLocalState };
 }

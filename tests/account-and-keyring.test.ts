@@ -178,4 +178,67 @@ describe('AccountManager & Keyring lifecycle', () => {
     const relog = await devB.login('wife', 'WifeReborn#3');
     expect(relog.account.display_name).toBe('Wife Reborn');
   });
+
+  it('guarantees idempotent AuthSnapshot merges with zero case-variant duplicates and supports clean resetLocalState', async () => {
+    const store = new MemoryAccountStore();
+    const bookStore = new MemoryBookStore();
+    const mgr = new AccountManager({ store, bookStore });
+    await mgr.ensureDefaultAdmin({ password: 'AdminPass#1' });
+    await mgr.login('admin', 'AdminPass#1');
+    await mgr.adminCreateAccount({ username: 'liuzhe', password: 'Pass#123' });
+
+    // Case-insensitive duplicate registration MUST be rejected
+    await expect(mgr.register({ username: 'LIUZHE', password: 'Pass#456' })).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    // Snapshot with duplicate case-variant entries collapses cleanly into ONE account (latest timestamp wins)
+    const messySnapshot = {
+      members: [
+        {
+          member_uuid: 'uuid-c1',
+          username: 'carol',
+          display_name: 'Carol Old',
+          password_hash: 'h1',
+          auth_updated_at: '2026-01-01 10:00:00.000',
+        },
+        {
+          member_uuid: 'uuid-c1',
+          username: 'CAROL',
+          display_name: 'Carol New',
+          password_hash: 'h2',
+          auth_updated_at: '2026-01-02 10:00:00.000',
+        },
+      ],
+      deleted_members: [],
+    };
+    const m1 = await mgr.mergeAuthSnapshot(messySnapshot);
+    expect(m1.added).toBe(1);
+    expect(m1.updated).toBe(1);
+    expect(store.listAccounts().filter((a) => a.username.toLowerCase() === 'carol')).toHaveLength(1);
+    expect(store.findAccountByUsername('carol')?.display_name).toBe('Carol New');
+
+    // Re-applying exact same snapshot is strictly 0-op idempotent
+    const m2 = await mgr.mergeAuthSnapshot(messySnapshot);
+    expect(m2.merged).toBe(0);
+    expect(m2.added).toBe(0);
+    expect(m2.updated).toBe(0);
+
+    // resetLocalState rejects wrong confirmation phrase
+    await expect(mgr.resetLocalState({ confirmPhrase: 'nope' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    // resetLocalState executes hooks, wipes stores, and logs out cleanly
+    const order: string[] = [];
+    const resetRes = await mgr.resetLocalState({
+      confirmPhrase: '初始化',
+      onBeforeReset: () => {
+        order.push('before');
+      },
+      onAfterReset: () => {
+        order.push('after');
+      },
+    });
+    expect(order).toEqual(['before', 'after']);
+    expect(resetRes.cleared_accounts).toBe(3);
+    expect(store.listAccounts()).toHaveLength(0);
+    expect(mgr.getCurrentAccountId()).toBeNull();
+  });
 });

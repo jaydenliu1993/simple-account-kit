@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useAccountSession, useBookSharingDraft, useBookTransferDraft } from './react-headless.mjs';
+import { useAccountSession, useBookSharingDraft, useBookTransferDraft, useAccountSecurity } from './react-headless.mjs';
 import { jsx, jsxs, Fragment } from 'react/jsx-runtime';
 
 // packages/react-ui/src/styles.ts
@@ -53,6 +53,11 @@ var SIMPLE_ACCOUNT_BASE_CSS = `
 .sak-alert[data-tone="danger"] { color: var(--sak-danger); border-color: color-mix(in srgb, var(--sak-danger) 40%, var(--sak-border)); }
 .sak-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 60; }
 .sak-dialog { width: min(480px, 100%); max-height: 90vh; overflow: auto; }
+.sak-subpanel { padding: 12px; border-radius: 10px; background: var(--sak-surface); border: 1px solid var(--sak-border); display: flex; flex-direction: column; gap: 10px; }
+.sak-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.sak-avatar-dot { width: 12px; height: 12px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+.sak-swatch { width: 22px; height: 22px; border-radius: 999px; border: 2px solid transparent; cursor: pointer; padding: 0; }
+.sak-swatch[data-active="true"] { border-color: var(--sak-text); transform: scale(1.08); }
 `;
 function injectSimpleAccountStyles() {
   if (typeof document === "undefined" || document.getElementById(STYLE_ID)) return;
@@ -61,12 +66,23 @@ function injectSimpleAccountStyles() {
   el.textContent = SIMPLE_ACCOUNT_BASE_CSS;
   document.head.insertBefore(el, document.head.firstChild);
 }
+var ACCOUNT_AVATAR_SWATCHES = [
+  "#0D9488",
+  "#0EA5E9",
+  "#6366F1",
+  "#EC4899",
+  "#F59E0B",
+  "#10B981",
+  "#EF4444",
+  "#8B5CF6"
+];
 function LoginPanel(props) {
   const { appName, initialUsername = "", allowRegister = true, theme, disableAutoStyles } = props;
   const session = useAccountSession(props);
   const [mode, setMode] = useState("login");
   const [username, setUsername] = useState(initialUsername);
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [resetMode, setResetMode] = useState("admin_auth");
   const [adminPassword, setAdminPassword] = useState("");
@@ -81,6 +97,13 @@ function LoginPanel(props) {
       await session.login(username, password);
     } else if (mode === "register") {
       await session.register({ username, password, display_name: displayName || void 0 });
+    } else if (resetMode === "factory_reset") {
+      const res = await session.resetLocalState(confirmPhrase);
+      if (res.ok) {
+        setPassword("");
+        setConfirmPhrase("");
+        setMode("login");
+      }
     } else {
       const res = await session.resetLocalPassword({
         username,
@@ -98,11 +121,11 @@ function LoginPanel(props) {
   return /* @__PURE__ */ jsx("div", { className: "sak-root", "data-sak-theme": themeAttr, children: /* @__PURE__ */ jsxs("form", { className: "sak-card", onSubmit: (e) => void handleSubmit(e), children: [
     /* @__PURE__ */ jsxs("div", { children: [
       /* @__PURE__ */ jsx("h2", { className: "sak-title", children: appName }),
-      /* @__PURE__ */ jsx("p", { className: "sak-muted", children: mode === "login" ? "\u767B\u5F55\u672C\u5730\u8D26\u53F7" : mode === "register" ? "\u6CE8\u518C\u65B0\u6210\u5458\u8D26\u53F7" : "\u672C\u673A\u5BC6\u7801\u91CD\u7F6E\uFF08\u4FDD\u7559\u5168\u90E8\u672C\u5730\u6570\u636E\uFF09" })
+      /* @__PURE__ */ jsx("p", { className: "sak-muted", children: mode === "login" ? "\u767B\u5F55\u672C\u5730\u8D26\u53F7" : mode === "register" ? "\u6CE8\u518C\u65B0\u6210\u5458\u8D26\u53F7" : resetMode === "factory_reset" ? "\u672C\u673A\u521D\u59CB\u5316\uFF08\u6E05\u7A7A\u672C\u673A\u8D26\u53F7\u4E0E\u7F13\u5B58\uFF0C\u4EE5\u4FBF\u91CD\u65B0\u914D\u5BF9\u62C9\u53D6\u4E91\u7AEF\uFF09" : "\u672C\u673A\u5BC6\u7801\u91CD\u7F6E\uFF08\u4FDD\u7559\u5168\u90E8\u672C\u5730\u6570\u636E\uFF09" })
     ] }),
     session.error ? /* @__PURE__ */ jsx("div", { className: "sak-alert", "data-tone": "danger", role: "alert", children: session.error }) : null,
     session.notice ? /* @__PURE__ */ jsx("div", { className: "sak-alert", role: "status", children: session.notice }) : null,
-    /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
+    !(mode === "reset" && resetMode === "factory_reset") ? /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
       "\u767B\u5F55\u8D26\u53F7",
       /* @__PURE__ */ jsx(
         "input",
@@ -114,7 +137,7 @@ function LoginPanel(props) {
           autoComplete: "username"
         }
       )
-    ] }),
+    ] }) : null,
     mode === "register" ? /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
       "\u663E\u793A\u6635\u79F0",
       /* @__PURE__ */ jsx(
@@ -127,20 +150,24 @@ function LoginPanel(props) {
         }
       )
     ] }) : null,
-    /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
+    !(mode === "reset" && resetMode === "factory_reset") ? /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
       mode === "reset" ? "\u65B0\u5BC6\u7801\uFF08\u81F3\u5C11 6 \u4F4D\uFF09" : "\u5BC6\u7801",
-      /* @__PURE__ */ jsx(
-        "input",
-        {
-          className: "sak-input",
-          type: "password",
-          value: password,
-          onChange: (e) => setPassword(e.target.value),
-          placeholder: "\u8BF7\u8F93\u5165\u5BC6\u7801",
-          autoComplete: mode === "login" ? "current-password" : "new-password"
-        }
-      )
-    ] }),
+      /* @__PURE__ */ jsxs("div", { className: "sak-row", style: { flexWrap: "nowrap" }, children: [
+        /* @__PURE__ */ jsx(
+          "input",
+          {
+            className: "sak-input",
+            style: { flex: 1 },
+            type: showPassword ? "text" : "password",
+            value: password,
+            onChange: (e) => setPassword(e.target.value),
+            placeholder: "\u8BF7\u8F93\u5165\u5BC6\u7801",
+            autoComplete: mode === "login" ? "current-password" : "new-password"
+          }
+        ),
+        /* @__PURE__ */ jsx("button", { type: "button", className: "sak-btn", onClick: () => setShowPassword((v) => !v), children: showPassword ? "\u9690\u85CF" : "\u663E\u793A" })
+      ] })
+    ] }) : null,
     mode === "reset" ? /* @__PURE__ */ jsxs(Fragment, { children: [
       /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
         "\u91CD\u7F6E\u65B9\u5F0F",
@@ -152,7 +179,8 @@ function LoginPanel(props) {
             onChange: (e) => setResetMode(e.target.value),
             children: [
               /* @__PURE__ */ jsx("option", { value: "admin_auth", children: "\u7BA1\u7406\u5458\u5BC6\u7801\u9A8C\u8BC1\u91CD\u7F6E" }),
-              /* @__PURE__ */ jsx("option", { value: "local_emergency", children: "\u672C\u673A\u7D27\u6025\u91CD\u7F6E\uFF08\u81EA\u52A8\u5907\u4EFD\uFF09" })
+              /* @__PURE__ */ jsx("option", { value: "local_emergency", children: "\u672C\u673A\u7D27\u6025\u91CD\u7F6E\uFF08\u81EA\u52A8\u5907\u4EFD\uFF09" }),
+              props.resetLocalState ? /* @__PURE__ */ jsx("option", { value: "factory_reset", children: "\u672C\u673A\u521D\u59CB\u5316\uFF08\u6E05\u7A7A\u672C\u5730\u914D\u7F6E\u4E0E\u8D26\u53F7\uFF09" }) : null
             ]
           }
         )
@@ -169,7 +197,7 @@ function LoginPanel(props) {
           }
         )
       ] }) : /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
-        "\u786E\u8BA4\u53E3\u4EE4\uFF08\u8F93\u5165 RESET \u6216\u76EE\u6807\u8D26\u53F7\u540D\uFF09",
+        resetMode === "factory_reset" ? "\u786E\u8BA4\u53E3\u4EE4\uFF08\u8F93\u5165 RESET \u6216 \u521D\u59CB\u5316\uFF09" : "\u786E\u8BA4\u53E3\u4EE4\uFF08\u8F93\u5165 RESET \u6216\u76EE\u6807\u8D26\u53F7\u540D\uFF09",
         /* @__PURE__ */ jsx(
           "input",
           {
@@ -182,12 +210,21 @@ function LoginPanel(props) {
       ] })
     ] }) : null,
     /* @__PURE__ */ jsxs("div", { className: "sak-row", children: [
-      /* @__PURE__ */ jsx("button", { type: "submit", className: "sak-btn", "data-variant": "primary", disabled: session.busy, children: session.busy ? "\u5904\u7406\u4E2D\u2026" : mode === "login" ? "\u767B\u5F55" : mode === "register" ? "\u6CE8\u518C\u5E76\u767B\u5F55" : "\u786E\u8BA4\u91CD\u7F6E\u5BC6\u7801" }),
+      /* @__PURE__ */ jsx(
+        "button",
+        {
+          type: "submit",
+          className: "sak-btn",
+          "data-variant": mode === "reset" && resetMode === "factory_reset" ? "danger" : "primary",
+          disabled: session.busy,
+          children: session.busy ? "\u5904\u7406\u4E2D\u2026" : mode === "login" ? "\u767B\u5F55" : mode === "register" ? "\u6CE8\u518C\u5E76\u767B\u5F55" : resetMode === "factory_reset" ? "\u786E\u8BA4\u672C\u673A\u521D\u59CB\u5316" : "\u786E\u8BA4\u91CD\u7F6E\u5BC6\u7801"
+        }
+      ),
       props.pullCloudAccounts && mode === "login" ? /* @__PURE__ */ jsx("button", { type: "button", className: "sak-btn", disabled: session.busy, onClick: () => void session.pullCloudAccounts(), children: "\u4ECE\u4E91\u7AEF\u62C9\u53D6\u8D26\u53F7" }) : null
     ] }),
     /* @__PURE__ */ jsxs("div", { className: "sak-row", children: [
       allowRegister && mode !== "register" ? /* @__PURE__ */ jsx("button", { type: "button", className: "sak-btn", onClick: () => setMode("register"), children: "\u6CE8\u518C\u65B0\u8D26\u53F7" }) : null,
-      props.resetLocalPassword && mode !== "reset" ? /* @__PURE__ */ jsx("button", { type: "button", className: "sak-btn", onClick: () => setMode("reset"), children: "\u5FD8\u8BB0\u5BC6\u7801 / \u672C\u673A\u91CD\u7F6E" }) : null,
+      (props.resetLocalPassword || props.resetLocalState) && mode !== "reset" ? /* @__PURE__ */ jsx("button", { type: "button", className: "sak-btn", onClick: () => setMode("reset"), children: "\u5FD8\u8BB0\u5BC6\u7801 / \u672C\u673A\u91CD\u7F6E" }) : null,
       mode !== "login" ? /* @__PURE__ */ jsx("button", { type: "button", className: "sak-btn", onClick: () => setMode("login"), children: "\u8FD4\u56DE\u767B\u5F55" }) : null
     ] })
   ] }) });
@@ -327,96 +364,474 @@ function BookTransferModal({ book, accounts, onTransfer, onClose, theme, disable
 function AccountAdminPanel({
   accounts,
   currentAccountId,
+  minPasswordLength = 6,
   createAccount,
   updateAccount,
   deleteAccount,
   theme,
   disableAutoStyles
 }) {
+  const [editingId, setEditingId] = useState(null);
+  const [editUsername, setEditUsername] = useState("");
+  const [editDisplay, setEditDisplay] = useState("");
+  const [editColor, setEditColor] = useState(ACCOUNT_AVATAR_SWATCHES[0]);
+  const [editRole, setEditRole] = useState("member");
+  const [editPassword, setEditPassword] = useState("");
+  const [editConfirmPassword, setEditConfirmPassword] = useState("");
+  const [showEditPassword, setShowEditPassword] = useState(false);
   const [newUsername, setNewUsername] = useState("");
   const [newDisplay, setNewDisplay] = useState("");
+  const [newColor, setNewColor] = useState(ACCOUNT_AVATAR_SWATCHES[1]);
   const [newPassword, setNewPassword] = useState("");
+  const [newConfirmPassword, setNewConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [newRole, setNewRole] = useState("member");
+  const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
   useEffect(() => {
     if (!disableAutoStyles) injectSimpleAccountStyles();
   }, [disableAutoStyles]);
   const themeAttr = theme && theme !== "auto" ? theme : void 0;
+  const startEdit = (acc) => {
+    setEditingId(acc.id);
+    setEditUsername(acc.username);
+    setEditDisplay(acc.display_name);
+    setEditColor(acc.avatar_color || ACCOUNT_AVATAR_SWATCHES[0]);
+    setEditRole(acc.system_role);
+    setEditPassword("");
+    setEditConfirmPassword("");
+    setShowEditPassword(false);
+    setError("");
+    setStatus("");
+  };
+  const handleSaveEdit = async (acc) => {
+    setError("");
+    setStatus("");
+    if (editPassword.length > 0) {
+      if (editPassword.length < minPasswordLength) {
+        setError(`\u65B0\u5BC6\u7801\u957F\u5EA6\u4E0D\u80FD\u5C11\u4E8E ${minPasswordLength} \u4F4D`);
+        return;
+      }
+      if (editPassword !== editConfirmPassword) {
+        setError("\u4E24\u6B21\u8F93\u5165\u7684\u65B0\u5BC6\u7801\u4E0D\u4E00\u81F4");
+        return;
+      }
+    }
+    setBusy(true);
+    try {
+      const res = await updateAccount({
+        account_id: acc.id,
+        username: acc.is_default ? acc.username : editUsername.trim(),
+        display_name: editDisplay.trim() || editUsername.trim(),
+        avatar_color: editColor,
+        system_role: acc.is_default ? "admin" : editRole,
+        new_password: editPassword.length > 0 ? editPassword : void 0
+      });
+      if (res.ok) {
+        setStatus(res.message || `\u5DF2\u66F4\u65B0\u8D26\u53F7\u300C${editDisplay.trim() || acc.username}\u300D`);
+        setEditingId(null);
+      } else {
+        setError(res.message || "\u66F4\u65B0\u8D26\u53F7\u5931\u8D25");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  const handleCreate = async () => {
+    setError("");
+    setStatus("");
+    if (newUsername.trim().length < 2) {
+      setError("\u767B\u5F55\u8D26\u53F7\u81F3\u5C11\u9700\u8981 2 \u4E2A\u5B57\u7B26");
+      return;
+    }
+    if (newPassword.length < minPasswordLength) {
+      setError(`\u521D\u59CB\u5BC6\u7801\u957F\u5EA6\u4E0D\u80FD\u5C11\u4E8E ${minPasswordLength} \u4F4D`);
+      return;
+    }
+    if (newConfirmPassword.length > 0 && newPassword !== newConfirmPassword) {
+      setError("\u4E24\u6B21\u8F93\u5165\u7684\u521D\u59CB\u5BC6\u7801\u4E0D\u4E00\u81F4");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await createAccount({
+        username: newUsername.trim(),
+        password: newPassword,
+        display_name: newDisplay.trim() || void 0,
+        avatar_color: newColor,
+        system_role: newRole
+      });
+      if (res.ok) {
+        setStatus(res.message || "\u5DF2\u521B\u5EFA\u65B0\u8D26\u53F7");
+        setNewUsername("");
+        setNewDisplay("");
+        setNewPassword("");
+        setNewConfirmPassword("");
+      } else {
+        setError(res.message || "\u521B\u5EFA\u5931\u8D25");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
   return /* @__PURE__ */ jsxs("div", { className: "sak-root sak-card", "data-sak-theme": themeAttr, children: [
     /* @__PURE__ */ jsx("h3", { className: "sak-title", children: "\u7BA1\u7406\u5458\u8D26\u53F7\u603B\u63A7" }),
+    error ? /* @__PURE__ */ jsx("div", { className: "sak-alert", "data-tone": "danger", role: "alert", children: error }) : null,
     status ? /* @__PURE__ */ jsx("div", { className: "sak-alert", role: "status", children: status }) : null,
-    /* @__PURE__ */ jsx("div", { style: { display: "flex", flexDirection: "column", gap: 8 }, children: accounts.map((acc) => /* @__PURE__ */ jsxs("div", { className: "sak-row", style: { borderBottom: "1px solid var(--sak-border)", paddingBottom: 8 }, children: [
-      /* @__PURE__ */ jsxs("div", { children: [
-        /* @__PURE__ */ jsx("strong", { children: acc.display_name }),
-        " ",
-        /* @__PURE__ */ jsxs("span", { className: "sak-muted", children: [
-          "@",
-          acc.username,
-          " \xB7 ",
-          acc.system_role
+    /* @__PURE__ */ jsx("div", { style: { display: "flex", flexDirection: "column", gap: 10 }, children: accounts.map((acc) => {
+      const isEditing = editingId === acc.id;
+      return /* @__PURE__ */ jsxs("div", { style: { borderBottom: "1px solid var(--sak-border)", paddingBottom: 10 }, children: [
+        /* @__PURE__ */ jsxs("div", { className: "sak-row", children: [
+          /* @__PURE__ */ jsxs("div", { className: "sak-row", style: { gap: 8 }, children: [
+            /* @__PURE__ */ jsx("span", { className: "sak-avatar-dot", style: { background: acc.avatar_color } }),
+            /* @__PURE__ */ jsx("strong", { children: acc.display_name }),
+            /* @__PURE__ */ jsxs("span", { className: "sak-muted", children: [
+              "@",
+              acc.username,
+              " \xB7 ",
+              acc.system_role === "admin" ? "\u7BA1\u7406\u5458" : "\u6210\u5458",
+              acc.is_default ? "\uFF08\u9ED8\u8BA4\uFF09" : ""
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxs("div", { className: "sak-row", children: [
+            /* @__PURE__ */ jsx(
+              "button",
+              {
+                type: "button",
+                className: "sak-btn",
+                onClick: () => isEditing ? setEditingId(null) : startEdit(acc),
+                children: isEditing ? "\u6536\u8D77\u7F16\u8F91" : "\u7F16\u8F91 / \u6539\u5BC6"
+              }
+            ),
+            !acc.is_default && acc.id !== currentAccountId ? /* @__PURE__ */ jsx(
+              "button",
+              {
+                type: "button",
+                className: "sak-btn",
+                "data-variant": "danger",
+                disabled: busy,
+                onClick: async () => {
+                  setError("");
+                  const res = await deleteAccount(acc.id);
+                  if (res.ok) setStatus(res.message || "\u5DF2\u5220\u9664\u8D26\u53F7");
+                  else setError(res.message || "\u5220\u9664\u5931\u8D25");
+                },
+                children: "\u5220\u9664"
+              }
+            ) : null
+          ] })
+        ] }),
+        isEditing ? /* @__PURE__ */ jsxs("div", { className: "sak-subpanel", style: { marginTop: 10 }, children: [
+          /* @__PURE__ */ jsxs("div", { className: "sak-grid-2", children: [
+            /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
+              "\u767B\u5F55\u8D26\u53F7",
+              /* @__PURE__ */ jsx(
+                "input",
+                {
+                  className: "sak-input",
+                  "aria-label": "\u7F16\u8F91\u767B\u5F55\u8D26\u53F7",
+                  value: editUsername,
+                  disabled: acc.is_default,
+                  onChange: (e) => setEditUsername(e.target.value)
+                }
+              )
+            ] }),
+            /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
+              "\u663E\u793A\u6635\u79F0",
+              /* @__PURE__ */ jsx(
+                "input",
+                {
+                  className: "sak-input",
+                  "aria-label": "\u7F16\u8F91\u663E\u793A\u6635\u79F0",
+                  value: editDisplay,
+                  onChange: (e) => setEditDisplay(e.target.value)
+                }
+              )
+            ] }),
+            /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
+              "\u7CFB\u7EDF\u89D2\u8272",
+              /* @__PURE__ */ jsxs(
+                "select",
+                {
+                  className: "sak-select",
+                  "aria-label": "\u7F16\u8F91\u7CFB\u7EDF\u89D2\u8272",
+                  value: editRole,
+                  disabled: acc.is_default,
+                  onChange: (e) => setEditRole(e.target.value),
+                  children: [
+                    /* @__PURE__ */ jsx("option", { value: "member", children: "\u666E\u901A\u6210\u5458" }),
+                    /* @__PURE__ */ jsx("option", { value: "admin", children: "\u7BA1\u7406\u5458" })
+                  ]
+                }
+              )
+            ] }),
+            /* @__PURE__ */ jsxs("div", { className: "sak-field", children: [
+              /* @__PURE__ */ jsx("span", { children: "\u5934\u50CF\u914D\u8272" }),
+              /* @__PURE__ */ jsx("div", { className: "sak-row", style: { justifyContent: "flex-start", gap: 6 }, children: ACCOUNT_AVATAR_SWATCHES.map((swatch) => /* @__PURE__ */ jsx(
+                "button",
+                {
+                  type: "button",
+                  className: "sak-swatch",
+                  "aria-label": `\u9009\u62E9\u989C\u8272 ${swatch}`,
+                  "data-active": editColor === swatch ? "true" : "false",
+                  style: { background: swatch },
+                  onClick: () => setEditColor(swatch)
+                },
+                swatch
+              )) })
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxs("div", { className: "sak-grid-2", children: [
+            /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
+              "\u91CD\u7F6E\u65B0\u5BC6\u7801\uFF08\u7559\u7A7A\u5219\u4E0D\u6539\u5BC6\uFF09",
+              /* @__PURE__ */ jsx(
+                "input",
+                {
+                  className: "sak-input",
+                  type: showEditPassword ? "text" : "password",
+                  placeholder: "\u7559\u7A7A\u5219\u4E0D\u4FEE\u6539\u5BC6\u7801",
+                  value: editPassword,
+                  onChange: (e) => setEditPassword(e.target.value)
+                }
+              )
+            ] }),
+            /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
+              "\u786E\u8BA4\u65B0\u5BC6\u7801",
+              /* @__PURE__ */ jsx(
+                "input",
+                {
+                  className: "sak-input",
+                  type: showEditPassword ? "text" : "password",
+                  placeholder: "\u518D\u6B21\u8F93\u5165\u65B0\u5BC6\u7801",
+                  value: editConfirmPassword,
+                  onChange: (e) => setEditConfirmPassword(e.target.value)
+                }
+              )
+            ] })
+          ] }),
+          /* @__PURE__ */ jsxs("div", { className: "sak-row", children: [
+            /* @__PURE__ */ jsx("button", { type: "button", className: "sak-btn", onClick: () => setShowEditPassword((v) => !v), children: showEditPassword ? "\u9690\u85CF\u5BC6\u7801" : "\u663E\u793A\u5BC6\u7801" }),
+            /* @__PURE__ */ jsxs("div", { className: "sak-row", children: [
+              /* @__PURE__ */ jsx("button", { type: "button", className: "sak-btn", onClick: () => setEditingId(null), children: "\u53D6\u6D88" }),
+              /* @__PURE__ */ jsx(
+                "button",
+                {
+                  type: "button",
+                  className: "sak-btn",
+                  "data-variant": "primary",
+                  disabled: busy,
+                  onClick: () => void handleSaveEdit(acc),
+                  children: busy ? "\u4FDD\u5B58\u4E2D\u2026" : "\u4FDD\u5B58\u4FEE\u6539"
+                }
+              )
+            ] })
+          ] })
+        ] }) : null
+      ] }, acc.id);
+    }) }),
+    /* @__PURE__ */ jsxs("div", { className: "sak-subpanel", children: [
+      /* @__PURE__ */ jsx("strong", { style: { fontSize: 13 }, children: "\u65B0\u589E\u6210\u5458\u8D26\u53F7" }),
+      /* @__PURE__ */ jsxs("div", { className: "sak-grid-2", children: [
+        /* @__PURE__ */ jsx("input", { className: "sak-input", placeholder: "\u65B0\u8D26\u53F7\u540D", value: newUsername, onChange: (e) => setNewUsername(e.target.value) }),
+        /* @__PURE__ */ jsx("input", { className: "sak-input", placeholder: "\u663E\u793A\u540D\u79F0", value: newDisplay, onChange: (e) => setNewDisplay(e.target.value) }),
+        /* @__PURE__ */ jsx(
+          "input",
+          {
+            className: "sak-input",
+            type: showNewPassword ? "text" : "password",
+            placeholder: "\u521D\u59CB\u5BC6\u7801(>=6\u4F4D)",
+            value: newPassword,
+            onChange: (e) => setNewPassword(e.target.value)
+          }
+        ),
+        /* @__PURE__ */ jsx(
+          "input",
+          {
+            className: "sak-input",
+            type: showNewPassword ? "text" : "password",
+            placeholder: "\u786E\u8BA4\u521D\u59CB\u5BC6\u7801\uFF08\u53EF\u9009\u6821\u9A8C\uFF09",
+            value: newConfirmPassword,
+            onChange: (e) => setNewConfirmPassword(e.target.value)
+          }
+        ),
+        /* @__PURE__ */ jsxs("select", { className: "sak-select", value: newRole, onChange: (e) => setNewRole(e.target.value), children: [
+          /* @__PURE__ */ jsx("option", { value: "member", children: "\u666E\u901A\u6210\u5458" }),
+          /* @__PURE__ */ jsx("option", { value: "admin", children: "\u7BA1\u7406\u5458" })
+        ] }),
+        /* @__PURE__ */ jsx("div", { className: "sak-row", style: { justifyContent: "flex-start", gap: 6 }, children: ACCOUNT_AVATAR_SWATCHES.slice(0, 6).map((swatch) => /* @__PURE__ */ jsx(
+          "button",
+          {
+            type: "button",
+            className: "sak-swatch",
+            "aria-label": `\u65B0\u8D26\u53F7\u914D\u8272 ${swatch}`,
+            "data-active": newColor === swatch ? "true" : "false",
+            style: { background: swatch },
+            onClick: () => setNewColor(swatch)
+          },
+          swatch
+        )) })
+      ] }),
+      /* @__PURE__ */ jsxs("div", { className: "sak-row", children: [
+        /* @__PURE__ */ jsx("button", { type: "button", className: "sak-btn", onClick: () => setShowNewPassword((v) => !v), children: showNewPassword ? "\u9690\u85CF\u521D\u59CB\u5BC6\u7801" : "\u663E\u793A\u521D\u59CB\u5BC6\u7801" }),
+        /* @__PURE__ */ jsx("button", { type: "button", className: "sak-btn", "data-variant": "primary", disabled: busy, onClick: () => void handleCreate(), children: "\u65B0\u589E\u8D26\u53F7" })
+      ] })
+    ] })
+  ] });
+}
+function AccountSecurityPanel(props) {
+  const { account, minPasswordLength = 6, theme, disableAutoStyles } = props;
+  const sec = useAccountSecurity(props);
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [showPwd, setShowPwd] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [resetPhrase, setResetPhrase] = useState("");
+  useEffect(() => {
+    if (!disableAutoStyles) injectSimpleAccountStyles();
+  }, [disableAutoStyles]);
+  const themeAttr = theme && theme !== "auto" ? theme : void 0;
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    sec.setError("");
+    sec.setNotice("");
+    if (newPassword.length < minPasswordLength) {
+      sec.setError(`\u65B0\u5BC6\u7801\u957F\u5EA6\u4E0D\u80FD\u5C11\u4E8E ${minPasswordLength} \u4F4D`);
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      sec.setError("\u4E24\u6B21\u8F93\u5165\u7684\u65B0\u5BC6\u7801\u4E0D\u4E00\u81F4");
+      return;
+    }
+    const res = await sec.changePassword(oldPassword, newPassword);
+    if (res.ok) {
+      setOldPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+    }
+  };
+  return /* @__PURE__ */ jsxs("div", { className: "sak-root sak-card", "data-sak-theme": themeAttr, children: [
+    /* @__PURE__ */ jsxs("div", { children: [
+      /* @__PURE__ */ jsx("h3", { className: "sak-title", children: "\u8D26\u53F7\u5B89\u5168\u4E2D\u5FC3" }),
+      /* @__PURE__ */ jsxs("p", { className: "sak-muted", children: [
+        "\u5F53\u524D\u8D26\u53F7\uFF1A",
+        account.display_name,
+        " (@",
+        account.username,
+        ")"
+      ] })
+    ] }),
+    sec.error ? /* @__PURE__ */ jsx("div", { className: "sak-alert", "data-tone": "danger", role: "alert", children: sec.error }) : null,
+    sec.notice ? /* @__PURE__ */ jsx("div", { className: "sak-alert", role: "status", children: sec.notice }) : null,
+    /* @__PURE__ */ jsxs("form", { className: "sak-subpanel", onSubmit: (e) => void handleChangePassword(e), children: [
+      /* @__PURE__ */ jsx("strong", { style: { fontSize: 13 }, children: "\u4FEE\u6539\u767B\u5F55\u5BC6\u7801\uFF08\u65E0\u635F\u91CD\u5305 UMK \u4E0E RSA \u5BC6\u94A5\uFF09" }),
+      /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
+        "\u5F53\u524D\u5BC6\u7801",
+        /* @__PURE__ */ jsx(
+          "input",
+          {
+            className: "sak-input",
+            type: showPwd ? "text" : "password",
+            placeholder: "\u8F93\u5165\u5F53\u524D\u5BC6\u7801",
+            value: oldPassword,
+            onChange: (e) => setOldPassword(e.target.value)
+          }
+        )
+      ] }),
+      /* @__PURE__ */ jsxs("div", { className: "sak-grid-2", children: [
+        /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
+          "\u65B0\u5BC6\u7801\uFF08\u81F3\u5C11 ",
+          minPasswordLength,
+          " \u4F4D\uFF09",
+          /* @__PURE__ */ jsx(
+            "input",
+            {
+              className: "sak-input",
+              type: showPwd ? "text" : "password",
+              placeholder: "\u8F93\u5165\u65B0\u5BC6\u7801",
+              value: newPassword,
+              onChange: (e) => setNewPassword(e.target.value)
+            }
+          )
+        ] }),
+        /* @__PURE__ */ jsxs("label", { className: "sak-field", children: [
+          "\u786E\u8BA4\u65B0\u5BC6\u7801",
+          /* @__PURE__ */ jsx(
+            "input",
+            {
+              className: "sak-input",
+              type: showPwd ? "text" : "password",
+              placeholder: "\u518D\u6B21\u8F93\u5165\u65B0\u5BC6\u7801",
+              value: confirmNewPassword,
+              onChange: (e) => setConfirmNewPassword(e.target.value)
+            }
+          )
         ] })
       ] }),
       /* @__PURE__ */ jsxs("div", { className: "sak-row", children: [
+        /* @__PURE__ */ jsx("button", { type: "button", className: "sak-btn", onClick: () => setShowPwd((v) => !v), children: showPwd ? "\u9690\u85CF\u5BC6\u7801" : "\u663E\u793A\u5BC6\u7801" }),
+        /* @__PURE__ */ jsx("button", { type: "submit", className: "sak-btn", "data-variant": "primary", disabled: sec.busy, children: sec.busy ? "\u5904\u7406\u4E2D\u2026" : "\u786E\u8BA4\u4FEE\u6539\u5BC6\u7801" })
+      ] })
+    ] }),
+    props.deleteSelfAccount ? /* @__PURE__ */ jsxs("div", { className: "sak-subpanel", children: [
+      /* @__PURE__ */ jsx("strong", { style: { fontSize: 13 }, children: "\u81EA\u52A9\u6CE8\u9500\u8D26\u53F7" }),
+      account.is_default ? /* @__PURE__ */ jsx("p", { className: "sak-muted", children: "\u9ED8\u8BA4\u7BA1\u7406\u5458\u8D26\u53F7\u53D7\u7CFB\u7EDF\u4FDD\u62A4\uFF0C\u4E0D\u53EF\u81EA\u52A9\u6CE8\u9500\u3002" }) : /* @__PURE__ */ jsxs(Fragment, { children: [
+        /* @__PURE__ */ jsx("p", { className: "sak-muted", children: "\u6CE8\u9500\u540E\u5C06\u5F52\u6863\u79C1\u6709\u8D26\u672C\u3001\u64A4\u9500\u5171\u4EAB\u6388\u6743\u5E76\u5411\u5176\u4ED6\u540C\u6B65\u8BBE\u5907\u4F20\u64AD\u5220\u9664\u5893\u7891\u3002" }),
+        /* @__PURE__ */ jsxs("div", { className: "sak-row", children: [
+          /* @__PURE__ */ jsx(
+            "input",
+            {
+              className: "sak-input",
+              style: { flex: 1 },
+              type: "password",
+              placeholder: "\u8F93\u5165\u5F53\u524D\u5BC6\u7801\u4EE5\u786E\u8BA4\u6CE8\u9500",
+              value: deletePassword,
+              onChange: (e) => setDeletePassword(e.target.value)
+            }
+          ),
+          /* @__PURE__ */ jsx(
+            "button",
+            {
+              type: "button",
+              className: "sak-btn",
+              "data-variant": "danger",
+              disabled: sec.busy || !deletePassword,
+              onClick: () => void sec.deleteSelfAccount(deletePassword),
+              children: "\u786E\u8BA4\u6CE8\u9500\u8D26\u53F7"
+            }
+          )
+        ] })
+      ] })
+    ] }) : null,
+    props.resetLocalState ? /* @__PURE__ */ jsxs("div", { className: "sak-subpanel", children: [
+      /* @__PURE__ */ jsx("strong", { style: { fontSize: 13 }, children: "\u672C\u673A\u521D\u59CB\u5316\uFF08\u6062\u590D\u51FA\u5382\u72B6\u6001\uFF09" }),
+      /* @__PURE__ */ jsx("p", { className: "sak-muted", children: "\u6E05\u7A7A\u672C\u673A\u6240\u6709\u8D26\u53F7\u4E0E\u7F13\u5B58\u6570\u636E\uFF0C\u4E0D\u4F1A\u5220\u9664\u4E91\u7AEF\u5DF2\u540C\u6B65\u7684\u5386\u53F2\u5907\u4EFD\u3002" }),
+      /* @__PURE__ */ jsxs("div", { className: "sak-row", children: [
+        /* @__PURE__ */ jsx(
+          "input",
+          {
+            className: "sak-input",
+            style: { flex: 1 },
+            placeholder: "\u8F93\u5165 RESET \u6216 \u521D\u59CB\u5316 \u4EE5\u786E\u8BA4",
+            value: resetPhrase,
+            onChange: (e) => setResetPhrase(e.target.value)
+          }
+        ),
         /* @__PURE__ */ jsx(
           "button",
           {
             type: "button",
             className: "sak-btn",
-            onClick: async () => {
-              const res = await updateAccount({ account_id: acc.id, display_name: acc.display_name });
-              setStatus(res.message || "\u5DF2\u5237\u65B0\u8D26\u53F7");
-            },
-            children: "\u5237\u65B0"
-          }
-        ),
-        !acc.is_default && acc.id !== currentAccountId ? /* @__PURE__ */ jsx(
-          "button",
-          {
-            type: "button",
-            className: "sak-btn",
             "data-variant": "danger",
-            onClick: async () => {
-              const res = await deleteAccount(acc.id);
-              setStatus(res.message || "\u5DF2\u5220\u9664\u8D26\u53F7");
-            },
-            children: "\u5220\u9664"
+            disabled: sec.busy || !resetPhrase.trim(),
+            onClick: () => void sec.resetLocalState(resetPhrase),
+            children: "\u6267\u884C\u672C\u673A\u521D\u59CB\u5316"
           }
-        ) : null
+        )
       ] })
-    ] }, acc.id)) }),
-    /* @__PURE__ */ jsxs("div", { className: "sak-row", children: [
-      /* @__PURE__ */ jsx("input", { className: "sak-input", placeholder: "\u65B0\u8D26\u53F7\u540D", value: newUsername, onChange: (e) => setNewUsername(e.target.value) }),
-      /* @__PURE__ */ jsx("input", { className: "sak-input", placeholder: "\u663E\u793A\u540D\u79F0", value: newDisplay, onChange: (e) => setNewDisplay(e.target.value) }),
-      /* @__PURE__ */ jsx("input", { className: "sak-input", type: "password", placeholder: "\u521D\u59CB\u5BC6\u7801(>=6\u4F4D)", value: newPassword, onChange: (e) => setNewPassword(e.target.value) }),
-      /* @__PURE__ */ jsxs("select", { className: "sak-select", value: newRole, onChange: (e) => setNewRole(e.target.value), children: [
-        /* @__PURE__ */ jsx("option", { value: "member", children: "\u666E\u901A\u6210\u5458" }),
-        /* @__PURE__ */ jsx("option", { value: "admin", children: "\u7BA1\u7406\u5458" })
-      ] }),
-      /* @__PURE__ */ jsx(
-        "button",
-        {
-          type: "button",
-          className: "sak-btn",
-          "data-variant": "primary",
-          onClick: async () => {
-            const res = await createAccount({
-              username: newUsername,
-              password: newPassword,
-              display_name: newDisplay || void 0,
-              system_role: newRole
-            });
-            setStatus(res.message || (res.ok ? "\u5DF2\u521B\u5EFA" : "\u521B\u5EFA\u5931\u8D25"));
-            if (res.ok) {
-              setNewUsername("");
-              setNewDisplay("");
-              setNewPassword("");
-            }
-          },
-          children: "\u65B0\u589E\u8D26\u53F7"
-        }
-      )
-    ] })
+    ] }) : null
   ] });
 }
 
-export { AccountAdminPanel, BookSharingModal, BookTransferModal, LoginPanel, SIMPLE_ACCOUNT_BASE_CSS, injectSimpleAccountStyles };
+export { ACCOUNT_AVATAR_SWATCHES, AccountAdminPanel, AccountSecurityPanel, BookSharingModal, BookTransferModal, LoginPanel, SIMPLE_ACCOUNT_BASE_CSS, injectSimpleAccountStyles };

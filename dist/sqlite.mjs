@@ -217,6 +217,11 @@ var SqlAccountStore = class {
   setKv(key, value) {
     this.sql.run("INSERT OR REPLACE INTO sak_kv (key, value) VALUES (?, ?)", [key, value]);
   }
+  clearAll() {
+    this.sql.run("DELETE FROM sak_accounts");
+    this.sql.run("DELETE FROM sak_deleted_accounts");
+    this.sql.run("DELETE FROM sak_kv WHERE key NOT LIKE 'acl:%' AND key NOT IN ('book_archived_ts', 'book_uuid_aliases')");
+  }
   persist() {
     return this.sql.persist?.();
   }
@@ -362,6 +367,12 @@ var SqlBookStore = class {
   }
   setUuidAliases(map) {
     this.writeJsonKv("book_uuid_aliases", map);
+  }
+  clearAll() {
+    this.sql.run("DELETE FROM sak_books");
+    this.sql.run("DELETE FROM sak_book_grants");
+    this.sql.run("DELETE FROM sak_record_tombstones");
+    this.sql.run("DELETE FROM sak_kv WHERE key LIKE 'acl:%' OR key IN ('book_archived_ts', 'book_uuid_aliases')");
   }
   persist() {
     return this.sql.persist?.();

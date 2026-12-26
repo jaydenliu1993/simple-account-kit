@@ -3,7 +3,7 @@
  * Book Sharing, Ownership Transfer & Cross-Book Record Migration Contracts.
  * Zero Node.js or DOM dependencies.
  */
-declare const SIMPLE_ACCOUNT_KIT_VERSION = "1.0.1";
+declare const SIMPLE_ACCOUNT_KIT_VERSION = "1.1.0";
 type AccountErrorCode = 'UNAUTHENTICATED' | 'INVALID_CREDENTIALS' | 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'VALIDATION_ERROR' | 'KEYRING_LOCKED' | 'CRYPTO_ERROR' | 'CANNOT_DELETE_DEFAULT' | 'LAST_BOOK_PROTECTED';
 declare class AccountError extends Error {
     readonly code: AccountErrorCode;
@@ -224,6 +224,25 @@ interface BookIdentityMergeCandidate {
     duplicate_uuid: string;
     reason: 'same_name_and_owner' | 'same_shared_name';
 }
+interface BookDedupExecutionItem extends BookIdentityMergeCandidate {
+    archived_at: string;
+}
+interface BookDedupExecutionResult {
+    merged_count: number;
+    merged: BookDedupExecutionItem[];
+}
+interface FactoryResetOptions {
+    confirmPhrase: string;
+    /** Optional hook invoked BEFORE local account/book stores are cleared (e.g. export pre-reset backup). */
+    onBeforeReset?: () => void | Promise<void>;
+    /** Optional hook invoked AFTER local account/book stores are cleared (e.g. wipe domain tables & sync targets). */
+    onAfterReset?: () => void | Promise<void>;
+}
+interface FactoryResetResult {
+    cleared_accounts: number;
+    cleared_books: number;
+    reset_at: string;
+}
 interface SharePackageEnvelope<T = Record<string, unknown>> {
     format: 'simple_share_pkg_v1';
     app_id: string;
@@ -246,6 +265,7 @@ interface IAccountStore {
     removeDeletedTombstone(username: string, memberUuid?: string): void;
     getKv?(key: string): string | null;
     setKv?(key: string, value: string): void;
+    clearAll?(): void;
     persist?(): void | Promise<void>;
 }
 interface IBookStore {
@@ -271,6 +291,7 @@ interface IBookStore {
     setArchivedTimestamps(map: Record<string, string>): void;
     getUuidAliases(): Record<string, string>;
     setUuidAliases(map: Record<string, string>): void;
+    clearAll?(): void;
     persist?(): void | Promise<void>;
 }
 interface SyncBridgeUnlockedKeys {
@@ -395,6 +416,7 @@ declare class MemoryAccountStore implements IAccountStore {
     removeDeletedTombstone(username: string, memberUuid?: string): void;
     getKv(key: string): string | null;
     setKv(key: string, value: string): void;
+    clearAll(): void;
 }
 declare class MemoryBookStore implements IBookStore {
     private readonly books;
@@ -425,6 +447,7 @@ declare class MemoryBookStore implements IBookStore {
     setArchivedTimestamps(map: Record<string, string>): void;
     getUuidAliases(): Record<string, string>;
     setUuidAliases(map: Record<string, string>): void;
+    clearAll(): void;
 }
 
 interface AccountManagerOptions {
@@ -523,6 +546,12 @@ declare class AccountManager {
         account: AccountPublicProfile;
         backup_file?: string;
     }>;
+    /**
+     * Clean cross-platform local factory reset ("本机初始化"):
+     * Wipes local accounts, tombstones, books, grants, ACL state, and logs out cleanly so
+     * desktop/mobile/PWA devices can re-pair or pull fresh cloud accounts after a broken setup or 401 loop.
+     */
+    resetLocalState(options: FactoryResetOptions): Promise<FactoryResetResult>;
     exportAuthSnapshot(): AccountAuthSnapshot;
     mergeAuthSnapshot(remote: {
         members?: Array<Record<string, unknown>>;
@@ -601,6 +630,14 @@ declare class BookAccessManager {
     /** Match an incoming synced book by UUID first, then reconcile same-name + same-owner books created offline on two devices. */
     reconcileIncomingBook(incomingUuid: string, name: string, ownerUsername: string): BookRecord | null;
     planBookDeduplication(): BookIdentityMergeCandidate[];
+    /**
+     * Execute all deduplication candidates deterministically & idempotently:
+     * - Calls host `onMergeDuplicate` so domain records (transactions / visits / exams) move into `keep_book_id`.
+     * - Merges member grants & anti-resurrection record tombstones into `keep_book_id`.
+     * - Archives `duplicate_book_id` with monotonic timestamp + `pending_push: true` and registers `duplicate_uuid -> keep_uuid` alias.
+     * Re-running after completion is guaranteed to be a 0-op (`merged_count: 0`).
+     */
+    executeBookDeduplication(onMergeDuplicate?: (candidate: BookIdentityMergeCandidate) => void | Promise<void>): Promise<BookDedupExecutionResult>;
     private assertUniqueBookName;
     private hydrateBook;
 }
@@ -645,4 +682,4 @@ interface SyncAccountBridge {
 declare function createSyncAccountBridge(accounts: AccountManager, books: BookAccessManager): SyncAccountBridge;
 
 export { AccountError, AccountManager, BookAccessManager, DEFAULT_KDF_ITERATIONS, MemoryAccountStore, MemoryBookStore, RecordMigrationCoordinator, SIMPLE_ACCOUNT_KIT_VERSION, assertAuthenticated, assertCanEditBook, assertCanManageBookSharing, assertCanTransferBookOwnership, assertSystemAdmin, base64ToBytes, bytesToBase64, canDeleteBook, canEditBook, canManageBookMetadata, canManageBookSharing, canMigrateRecords, canTransferBookOwnership, canViewBook, canonicalAuthSnapshotHash, createAccountKeyBundle, createSharePackage, createSyncAccountBridge, decryptBytesAesGcm, deriveKeyBytesFromPassword, encryptBytesAesGcm, generateSharedBookKeyB64, generateUuid, getEffectiveBookRole, hashPassword, importAesKeyFromRaw, isLegacyPasswordHash, isSystemAdmin, legacyJianzhangMobileHash, nextMonotonicTimestamp, parseSharePackage, randomBase64, randomBytes, rewrapKeyringWithNewPassword, sha256Hex, toPublicAccountProfile, unlockAccountKeyring, unwrapKeyWithRsaPrivate, verifyPassword, wrapKeyWithRsaPublic, wrapSharedBookKeyForMembers };
-export type { AccountAuthMergeResult, AccountAuthSnapshot, AccountErrorCode, AccountKeyBundle, AccountManagerOptions, AccountPublicProfile, AccountRecord, AdminUpdateAccountInput, AesGcmEnvelope, BookAclEpochEntry, BookIdentityMergeCandidate, BookMemberGrant, BookMemberGrantView, BookRecord, BookRole, BookSharingGrantInput, BookSharingResult, BookTransferOptions, BookTransferResult, BookVisibility, BookWithAccess, CreateBookInput, DeletedAccountTombstone, EnvelopeAclEvaluation, IAccountStore, IBookStore, LocalPasswordResetInput, RecordMigrationItem, RecordMigrationPlan, RecordMigrationResult, RecordTombstone, RegisterAccountInput, RemoteBookEnvelopeHeader, SharePackageEnvelope, SyncAccountBridge, SyncBridgeScopeDescriptor, SyncBridgeUnlockedKeys, SystemRole, UnlockedKeyring, UpdateBookInput };
+export type { AccountAuthMergeResult, AccountAuthSnapshot, AccountErrorCode, AccountKeyBundle, AccountManagerOptions, AccountPublicProfile, AccountRecord, AdminUpdateAccountInput, AesGcmEnvelope, BookAclEpochEntry, BookDedupExecutionItem, BookDedupExecutionResult, BookIdentityMergeCandidate, BookMemberGrant, BookMemberGrantView, BookRecord, BookRole, BookSharingGrantInput, BookSharingResult, BookTransferOptions, BookTransferResult, BookVisibility, BookWithAccess, CreateBookInput, DeletedAccountTombstone, EnvelopeAclEvaluation, FactoryResetOptions, FactoryResetResult, IAccountStore, IBookStore, LocalPasswordResetInput, RecordMigrationItem, RecordMigrationPlan, RecordMigrationResult, RecordTombstone, RegisterAccountInput, RemoteBookEnvelopeHeader, SharePackageEnvelope, SyncAccountBridge, SyncBridgeScopeDescriptor, SyncBridgeUnlockedKeys, SystemRole, UnlockedKeyring, UpdateBookInput };

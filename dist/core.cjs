@@ -1,7 +1,7 @@
 'use strict';
 
 // packages/core/src/types.ts
-var SIMPLE_ACCOUNT_KIT_VERSION = "1.0.1";
+var SIMPLE_ACCOUNT_KIT_VERSION = "1.1.0";
 var AccountError = class extends Error {
   code;
   detail;
@@ -462,6 +462,11 @@ var MemoryAccountStore = class {
   setKv(key, value) {
     this.kv.set(key, value);
   }
+  clearAll() {
+    this.accounts.clear();
+    this.tombstones.clear();
+    this.kv.clear();
+  }
 };
 var MemoryBookStore = class {
   books = /* @__PURE__ */ new Map();
@@ -575,6 +580,14 @@ var MemoryBookStore = class {
   }
   setUuidAliases(map) {
     this.uuidAliases = { ...map };
+  }
+  clearAll() {
+    this.books.clear();
+    this.grants.clear();
+    this.recordTombstones.clear();
+    this.aclByUser.clear();
+    this.archivedTs = {};
+    this.uuidAliases = {};
   }
 };
 
@@ -922,6 +935,54 @@ var AccountManager = class {
     return {
       account: toPublicAccountProfile(this.store.findAccountById(target.id)),
       backup_file: backupFile
+    };
+  }
+  /**
+   * Clean cross-platform local factory reset ("本机初始化"):
+   * Wipes local accounts, tombstones, books, grants, ACL state, and logs out cleanly so
+   * desktop/mobile/PWA devices can re-pair or pull fresh cloud accounts after a broken setup or 401 loop.
+   */
+  async resetLocalState(options) {
+    const phrase = String(options?.confirmPhrase || "").trim();
+    if (phrase.toUpperCase() !== "RESET" && phrase !== "\u521D\u59CB\u5316") {
+      throw new AccountError({
+        code: "VALIDATION_ERROR",
+        message: "\u672C\u673A\u521D\u59CB\u5316\u9700\u8F93\u5165\u786E\u8BA4\u53E3\u4EE4 RESET \u6216 \u521D\u59CB\u5316"
+      });
+    }
+    await options.onBeforeReset?.();
+    const clearedAccounts = this.store.listAccounts().length;
+    const clearedBooks = this.bookStore ? this.bookStore.listBooks({ includeArchived: true }).length : 0;
+    if (this.store.clearAll) {
+      this.store.clearAll();
+    } else {
+      for (const acc of this.store.listAccounts()) {
+        this.store.deleteAccount(acc.id);
+      }
+      for (const t of this.store.listDeletedTombstones()) {
+        this.store.removeDeletedTombstone(t.username, t.member_uuid);
+      }
+    }
+    if (this.bookStore) {
+      if (this.bookStore.clearAll) {
+        this.bookStore.clearAll();
+      } else {
+        for (const b of this.bookStore.listBooks({ includeArchived: true })) {
+          this.bookStore.replaceBookGrants(b.id, []);
+          this.bookStore.updateBook(b.id, { is_archived: true, pending_push: false });
+        }
+        this.bookStore.setArchivedTimestamps({});
+        this.bookStore.setUuidAliases({});
+      }
+    }
+    this.logout();
+    await this.store.persist?.();
+    await this.bookStore?.persist?.();
+    await options.onAfterReset?.();
+    return {
+      cleared_accounts: clearedAccounts,
+      cleared_books: clearedBooks,
+      reset_at: nextMonotonicTimestamp()
     };
   }
   // ============================================================
@@ -1620,6 +1681,79 @@ var BookAccessManager = class {
       }
     }
     return candidates;
+  }
+  /**
+   * Execute all deduplication candidates deterministically & idempotently:
+   * - Calls host `onMergeDuplicate` so domain records (transactions / visits / exams) move into `keep_book_id`.
+   * - Merges member grants & anti-resurrection record tombstones into `keep_book_id`.
+   * - Archives `duplicate_book_id` with monotonic timestamp + `pending_push: true` and registers `duplicate_uuid -> keep_uuid` alias.
+   * Re-running after completion is guaranteed to be a 0-op (`merged_count: 0`).
+   */
+  async executeBookDeduplication(onMergeDuplicate) {
+    const candidates = this.planBookDeduplication();
+    if (candidates.length === 0) {
+      return { merged_count: 0, merged: [] };
+    }
+    const merged = [];
+    for (const candidate of candidates) {
+      const keep = this.bookStore.findBookById(candidate.keep_book_id);
+      const dup = this.bookStore.findBookById(candidate.duplicate_book_id);
+      if (!keep || keep.is_archived || !dup || dup.is_archived) continue;
+      await onMergeDuplicate?.(candidate);
+      const keepGrants = this.bookStore.listBookGrants(keep.id);
+      const keepByAcc = new Map(keepGrants.map((g) => [g.account_id, g]));
+      let grantsChanged = false;
+      for (const g of this.bookStore.listBookGrants(dup.id)) {
+        if (g.account_id === keep.owner_account_id) continue;
+        const existing = keepByAcc.get(g.account_id);
+        const normalizedRole = g.role === "viewer" ? "viewer" : "editor";
+        if (!existing) {
+          keepByAcc.set(g.account_id, {
+            book_id: keep.id,
+            account_id: g.account_id,
+            role: normalizedRole,
+            granted_at: g.granted_at
+          });
+          grantsChanged = true;
+        } else if (existing.role === "viewer" && normalizedRole === "editor") {
+          keepByAcc.set(g.account_id, { ...existing, role: "editor" });
+          grantsChanged = true;
+        }
+      }
+      if (grantsChanged) {
+        this.bookStore.replaceBookGrants(keep.id, [...keepByAcc.values()]);
+      }
+      for (const tomb of this.bookStore.listRecordTombstones(dup.id)) {
+        this.bookStore.upsertRecordTombstone({
+          book_id: keep.id,
+          record_key: tomb.record_key,
+          deleted_at: tomb.deleted_at
+        });
+      }
+      const dupBase = dup.updated_at > dup.sharing_updated_at ? dup.updated_at : dup.sharing_updated_at;
+      const archivedAt = nextMonotonicTimestamp(dupBase);
+      this.bookStore.updateBook(dup.id, {
+        is_archived: true,
+        updated_at: archivedAt,
+        pending_push: true
+      });
+      this.recordBookArchivedTs(dup.book_uuid, archivedAt);
+      this.registerBookUuidAlias(dup.book_uuid, keep.book_uuid);
+      const keepNextTs = nextMonotonicTimestamp(keep.updated_at > archivedAt ? keep.updated_at : archivedAt);
+      this.bookStore.updateBook(keep.id, {
+        visibility: keep.visibility === "shared" || dup.visibility === "shared" ? "shared" : "private",
+        updated_at: keepNextTs,
+        pending_push: true
+      });
+      merged.push({
+        ...candidate,
+        archived_at: archivedAt
+      });
+    }
+    if (merged.length > 0) {
+      await this.bookStore.persist?.();
+    }
+    return { merged_count: merged.length, merged };
   }
   // ============================================================
   // Private Helpers
