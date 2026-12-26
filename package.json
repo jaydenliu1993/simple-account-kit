@@ -1,6 +1,6 @@
 {
   "name": "simple-account-kit",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Universal Local-First Account, Keyring, RBAC, Book Sharing, Ownership Transfer & Cross-Book Record Migration SDK for the Simple-series ecosystem (SimpleWell, SimpleLedger, and more)",
   "type": "module",
   "main": "./dist/core.cjs",

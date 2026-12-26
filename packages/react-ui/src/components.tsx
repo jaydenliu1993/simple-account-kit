@@ -45,18 +45,54 @@ export const ACCOUNT_AVATAR_SWATCHES = [
 
 export interface LoginPanelProps extends AccountSessionActions {
   appName: string;
+  subtitle?: string;
+  logoSrc?: string;
+  appVersion?: string;
   initialUsername?: string;
+  /** Optional local accounts list rendered as one-click quick-select pills (delete-safe: never overwrites user edits). */
+  accounts?: readonly AccountPublicProfile[];
+  minPasswordLength?: number;
+  passwordPlaceholder?: string;
+  loginButtonLabel?: string;
   allowRegister?: boolean;
+  /** When true (and `pullCloudAccounts` is provided), shows a compact inline refresh-from-cloud action. */
+  hasCloudSyncTarget?: boolean;
+  /** Single unified cross-device onboarding entry (QR scan / link / local sync folder bootstrap). */
+  onOpenDevicePair?: () => void;
+  devicePairLabel?: string;
+  /** Optional external status message (e.g. set by host right after QR pairing imports accounts). */
+  externalNotice?: string;
+  footerNote?: string;
   theme?: AccountUiTheme;
   disableAutoStyles?: boolean;
 }
 
 export function LoginPanel(props: LoginPanelProps) {
-  const { appName, initialUsername = '', allowRegister = true, theme, disableAutoStyles } = props;
+  const {
+    appName,
+    subtitle,
+    logoSrc,
+    appVersion,
+    initialUsername = '',
+    accounts = [],
+    minPasswordLength = 6,
+    passwordPlaceholder = '请输入密码',
+    loginButtonLabel = '登录',
+    allowRegister = true,
+    hasCloudSyncTarget,
+    onOpenDevicePair,
+    devicePairLabel = '新设备首次登录？扫码导入配置 / 拉取账号',
+    externalNotice,
+    footerNote,
+    theme,
+    disableAutoStyles,
+  } = props;
   const session = useAccountSession(props);
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
   const [username, setUsername] = useState(initialUsername);
+  const [userTouchedUsername, setUserTouchedUsername] = useState(Boolean(initialUsername));
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [resetMode, setResetMode] = useState<'admin_auth' | 'local_emergency' | 'factory_reset'>('admin_auth');
@@ -67,22 +103,68 @@ export function LoginPanel(props: LoginPanelProps) {
     if (!disableAutoStyles) injectSimpleAccountStyles();
   }, [disableAutoStyles]);
 
+  // Populate initial username from accounts ONLY once if user has not manually edited the field
+  useEffect(() => {
+    if (mode !== 'login' || userTouchedUsername || accounts.length === 0) return;
+    const preferred = accounts.find((a) => !a.is_default) || accounts[0];
+    if (preferred) {
+      setUsername((cur) => (!cur ? preferred.username : cur));
+    }
+  }, [accounts, mode, userTouchedUsername]);
+
   const themeAttr = theme && theme !== 'auto' ? theme : undefined;
+  const hasRecovery = Boolean(props.resetLocalPassword || props.resetLocalState);
+  const showCloudPullInline = Boolean(props.pullCloudAccounts && (hasCloudSyncTarget ?? !onOpenDevicePair));
+
+  const switchMode = (next: 'login' | 'register' | 'reset') => {
+    setMode(next);
+    session.setError('');
+    session.setNotice('');
+    setPassword('');
+    setConfirmPassword('');
+    setAdminPassword('');
+    setConfirmPhrase('');
+    if (next === 'register') {
+      setUserTouchedUsername(true);
+      setUsername('');
+      setDisplayName('');
+    } else if (!username && accounts.length > 0) {
+      setUserTouchedUsername(false);
+      setUsername(accounts[0].username);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (mode === 'login') {
       await session.login(username, password);
     } else if (mode === 'register') {
+      if (password.length < minPasswordLength) {
+        session.setError(`登录密码至少需要 ${minPasswordLength} 位`);
+        return;
+      }
+      if (password !== confirmPassword) {
+        session.setError('两次输入的密码不一致，请核对');
+        return;
+      }
       await session.register({ username, password, display_name: displayName || undefined });
     } else if (resetMode === 'factory_reset') {
       const res = await session.resetLocalState(confirmPhrase);
       if (res.ok) {
         setPassword('');
+        setConfirmPassword('');
         setConfirmPhrase('');
         setMode('login');
       }
     } else {
+      if (password.length < minPasswordLength) {
+        session.setError(`新密码至少需要 ${minPasswordLength} 位`);
+        return;
+      }
+      if (password !== confirmPassword) {
+        session.setError('两次输入的新密码不一致，请核对');
+        return;
+      }
       const res = await session.resetLocalPassword({
         username,
         new_password: password,
@@ -92,108 +174,229 @@ export function LoginPanel(props: LoginPanelProps) {
       });
       if (res.ok) {
         setPassword('');
+        setConfirmPassword('');
+        setAdminPassword('');
+        setConfirmPhrase('');
         setMode('login');
       }
     }
   };
 
+  const noticeText = session.notice || externalNotice || '';
+
   return (
     <div className="sak-root" data-sak-theme={themeAttr}>
-      <form className="sak-card" onSubmit={(e) => void handleSubmit(e)}>
-        <div>
+      <form className="sak-card sak-login-card" onSubmit={(e) => void handleSubmit(e)}>
+        {/* Brand Header */}
+        <div className="sak-brand">
+          {logoSrc ? <img src={logoSrc} alt={appName} className="sak-logo" /> : null}
           <h2 className="sak-title">{appName}</h2>
           <p className="sak-muted">
-            {mode === 'login'
-              ? '登录本地账号'
-              : mode === 'register'
-                ? '注册新成员账号'
-                : resetMode === 'factory_reset'
-                  ? '本机初始化（清空本机账号与缓存，以便重新配对拉取云端）'
-                  : '本机密码重置（保留全部本地数据）'}
+            {subtitle ||
+              (mode === 'login'
+                ? '登录本地账号'
+                : mode === 'register'
+                  ? '注册新成员账号'
+                  : resetMode === 'factory_reset'
+                    ? '本机初始化（清空本机账号与缓存，以便重新配对拉取云端）'
+                    : '本机密码重置（保留全部本地数据）')}
           </p>
         </div>
 
-        {session.error ? (
-          <div className="sak-alert" data-tone="danger" role="alert">
-            {session.error}
-          </div>
-        ) : null}
-        {session.notice ? (
-          <div className="sak-alert" role="status">
-            {session.notice}
-          </div>
-        ) : null}
-
-        {!(mode === 'reset' && resetMode === 'factory_reset') ? (
-          <label className="sak-field">
-            登录账号
-            <input
-              className="sak-input"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="输入账号名"
-              autoComplete="username"
-            />
-          </label>
-        ) : null}
-
-        {mode === 'register' ? (
-          <label className="sak-field">
-            显示昵称
-            <input
-              className="sak-input"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="可选，默认同账号名"
-            />
-          </label>
-        ) : null}
-
-        {!(mode === 'reset' && resetMode === 'factory_reset') ? (
-          <label className="sak-field">
-            {mode === 'reset' ? '新密码（至少 6 位）' : '密码'}
-            <div className="sak-row" style={{ flexWrap: 'nowrap' }}>
-              <input
-                className="sak-input"
-                style={{ flex: 1 }}
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="请输入密码"
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              />
-              <button type="button" className="sak-btn" onClick={() => setShowPassword((v) => !v)}>
-                {showPassword ? '隐藏' : '显示'}
+        <div className="sak-login-body">
+          {/* Unified Segmented Mode Switcher */}
+          {(allowRegister || hasRecovery) ? (
+            <div className="sak-tabs" role="tablist" aria-label="账号操作模式">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'login'}
+                className="sak-tab"
+                onClick={() => switchMode('login')}
+              >
+                账号登录
               </button>
+              {allowRegister ? (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'register'}
+                  className="sak-tab"
+                  onClick={() => switchMode('register')}
+                >
+                  注册新账号
+                </button>
+              ) : null}
+              {hasRecovery ? (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'reset'}
+                  className="sak-tab"
+                  onClick={() => switchMode('reset')}
+                >
+                  忘记 / 重置
+                </button>
+              ) : null}
             </div>
-          </label>
-        ) : null}
+          ) : null}
 
-        {mode === 'reset' ? (
-          <>
+          {/* Quick-Select Local Account Chips */}
+          {accounts.length > 0 && (mode === 'login' || (mode === 'reset' && resetMode !== 'factory_reset')) ? (
+            <div className="sak-field">
+              <div className="sak-row">
+                <span>{mode === 'login' ? '快速选择已有账号' : '选择要重置密码的账号'}</span>
+                {mode === 'login' && showCloudPullInline ? (
+                  <button
+                    type="button"
+                    className="sak-link-btn"
+                    disabled={session.busy}
+                    onClick={() => void session.pullCloudAccounts()}
+                  >
+                    从云端拉取账号
+                  </button>
+                ) : null}
+              </div>
+              <div className="sak-chips">
+                {accounts.map((acc) => {
+                  const active = username.trim().toLowerCase() === acc.username.trim().toLowerCase();
+                  return (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      className="sak-chip"
+                      data-active={active ? 'true' : 'false'}
+                      onClick={() => {
+                        setUserTouchedUsername(true);
+                        setUsername(acc.username);
+                        session.setError('');
+                      }}
+                    >
+                      <span className="sak-avatar-dot" style={{ background: acc.avatar_color }} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {acc.display_name} ({acc.username})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {session.error ? (
+            <div className="sak-alert" data-tone="danger" role="alert">
+              {session.error}
+            </div>
+          ) : null}
+          {noticeText ? (
+            <div className="sak-alert" data-tone="success" role="status">
+              {noticeText}
+            </div>
+          ) : null}
+
+          {mode === 'reset' ? (
             <label className="sak-field">
               重置方式
               <select
                 className="sak-select"
                 value={resetMode}
-                onChange={(e) => setResetMode(e.target.value as 'admin_auth' | 'local_emergency' | 'factory_reset')}
+                onChange={(e) => {
+                  setResetMode(e.target.value as 'admin_auth' | 'local_emergency' | 'factory_reset');
+                  session.setError('');
+                }}
               >
                 <option value="admin_auth">管理员密码验证重置</option>
                 <option value="local_emergency">本机紧急重置（自动备份）</option>
-                {props.resetLocalState ? <option value="factory_reset">本机初始化（清空本地配置与账号）</option> : null}
+                {props.resetLocalState ? <option value="factory_reset">本机初始化（恢复出厂状态）</option> : null}
               </select>
             </label>
-            {resetMode === 'admin_auth' ? (
-              <label className="sak-field">
-                管理员密码
+          ) : null}
+
+          {!(mode === 'reset' && resetMode === 'factory_reset') ? (
+            <label className="sak-field">
+              登录账号
+              <input
+                className="sak-input"
+                value={username}
+                onChange={(e) => {
+                  setUserTouchedUsername(true);
+                  setUsername(e.target.value);
+                }}
+                placeholder="输入账号名"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+            </label>
+          ) : null}
+
+          {mode === 'register' ? (
+            <label className="sak-field">
+              显示昵称
+              <input
+                className="sak-input"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="可选，默认同账号名"
+              />
+            </label>
+          ) : null}
+
+          {mode === 'reset' && resetMode === 'admin_auth' ? (
+            <label className="sak-field">
+              管理员密码
+              <input
+                className="sak-input"
+                type="password"
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+                placeholder="输入管理员当前密码"
+              />
+            </label>
+          ) : null}
+
+          {!(mode === 'reset' && resetMode === 'factory_reset') ? (
+            <label className="sak-field">
+              {mode === 'reset' ? `新密码（至少 ${minPasswordLength} 位）` : '密码'}
+              <div className="sak-row" style={{ flexWrap: 'nowrap' }}>
                 <input
                   className="sak-input"
-                  type="password"
-                  value={adminPassword}
-                  onChange={(e) => setAdminPassword(e.target.value)}
+                  style={{ flex: 1 }}
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={mode === 'login' ? passwordPlaceholder : `请设置至少 ${minPasswordLength} 位密码`}
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 />
-              </label>
-            ) : (
+                <button type="button" className="sak-btn" onClick={() => setShowPassword((v) => !v)}>
+                  {showPassword ? '隐藏' : '显示'}
+                </button>
+              </div>
+            </label>
+          ) : null}
+
+          {mode === 'register' || (mode === 'reset' && resetMode !== 'factory_reset') ? (
+            <label className="sak-field">
+              {mode === 'reset' ? '确认新密码' : '确认密码'}
+              <input
+                className="sak-input"
+                type={showPassword ? 'text' : 'password'}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="请再次输入密码以防误输"
+                autoComplete="new-password"
+              />
+            </label>
+          ) : null}
+
+          {mode === 'reset' && resetMode !== 'admin_auth' ? (
+            <>
+              <div className="sak-alert" data-tone={resetMode === 'factory_reset' ? 'danger' : 'warning'}>
+                {resetMode === 'factory_reset'
+                  ? '本机初始化将清空本机全部账号、账本与缓存（桌面端会自动备份 .db），不会影响已同步至云端网盘的数据。'
+                  : '本机紧急重置前会自动备份本地数据库；重置后将生成新密钥并继续保留本地数据。'}
+              </div>
               <label className="sak-field">
                 {resetMode === 'factory_reset'
                   ? '确认口令（输入 RESET 或 初始化）'
@@ -205,49 +408,57 @@ export function LoginPanel(props: LoginPanelProps) {
                   placeholder="RESET"
                 />
               </label>
-            )}
-          </>
-        ) : null}
+            </>
+          ) : null}
 
-        <div className="sak-row">
+          {/* Primary Submit CTA */}
           <button
             type="submit"
             className="sak-btn"
-            data-variant={mode === 'reset' && resetMode === 'factory_reset' ? 'danger' : 'primary'}
+            data-full="true"
+            data-variant={mode === 'reset' && resetMode === 'factory_reset' ? 'danger-solid' : 'primary'}
             disabled={session.busy}
           >
             {session.busy
               ? '处理中…'
               : mode === 'login'
-                ? '登录'
+                ? loginButtonLabel
                 : mode === 'register'
                   ? '注册并登录'
                   : resetMode === 'factory_reset'
                     ? '确认本机初始化'
                     : '确认重置密码'}
           </button>
-          {props.pullCloudAccounts && mode === 'login' ? (
-            <button type="button" className="sak-btn" disabled={session.busy} onClick={() => void session.pullCloudAccounts()}>
+
+          {/* Converged Single New-Device Onboarding CTA (QR / Paste / Desktop Folder inside one unified modal) */}
+          {mode === 'login' && onOpenDevicePair ? (
+            <button
+              type="button"
+              className="sak-btn"
+              data-full="true"
+              data-variant="soft"
+              disabled={session.busy}
+              onClick={onOpenDevicePair}
+            >
+              {devicePairLabel}
+            </button>
+          ) : mode === 'login' && showCloudPullInline && accounts.length === 0 ? (
+            <button
+              type="button"
+              className="sak-btn"
+              data-full="true"
+              disabled={session.busy}
+              onClick={() => void session.pullCloudAccounts()}
+            >
               从云端拉取账号
             </button>
           ) : null}
-        </div>
 
-        <div className="sak-row">
-          {allowRegister && mode !== 'register' ? (
-            <button type="button" className="sak-btn" onClick={() => setMode('register')}>
-              注册新账号
-            </button>
-          ) : null}
-          {(props.resetLocalPassword || props.resetLocalState) && mode !== 'reset' ? (
-            <button type="button" className="sak-btn" onClick={() => setMode('reset')}>
-              忘记密码 / 本机重置
-            </button>
-          ) : null}
-          {mode !== 'login' ? (
-            <button type="button" className="sak-btn" onClick={() => setMode('login')}>
-              返回登录
-            </button>
+          {(footerNote || appVersion) ? (
+            <div className="sak-footer">
+              {footerNote ? <span>{footerNote}</span> : null}
+              {appVersion ? <span>· v{appVersion}</span> : null}
+            </div>
           ) : null}
         </div>
       </form>
@@ -938,6 +1149,117 @@ export function AccountSecurityPanel(props: AccountSecurityPanelProps) {
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+// ============================================================
+// 6. AccountCenterPanel (Unified Self-Security + Admin Member Console)
+// ============================================================
+
+export interface AccountCenterPanelProps extends AccountSecurityActions {
+  account: AccountPublicProfile;
+  accounts: readonly AccountPublicProfile[];
+  minPasswordLength?: number;
+  adminActions?: AccountAdminActions;
+  onLogout?: () => void | Promise<void>;
+  theme?: AccountUiTheme;
+  disableAutoStyles?: boolean;
+}
+
+/**
+ * Single unified account module combining:
+ * - Current user identity bar + role badge + optional logout
+ * - Self-service security (`AccountSecurityPanel`: lossless password change, self-deletion, local reset)
+ * - Admin-only collaborator management (`AccountAdminPanel`) via clean built-in tab switch
+ */
+export function AccountCenterPanel({
+  account,
+  accounts,
+  minPasswordLength = 6,
+  changePassword,
+  deleteSelfAccount,
+  resetLocalState,
+  adminActions,
+  onLogout,
+  theme,
+  disableAutoStyles,
+}: AccountCenterPanelProps) {
+  const isAdmin = account.system_role === 'admin' || account.is_default;
+  const canAdmin = isAdmin && Boolean(adminActions);
+  const [tab, setTab] = useState<'security' | 'members'>('security');
+
+  useEffect(() => {
+    if (!disableAutoStyles) injectSimpleAccountStyles();
+  }, [disableAutoStyles]);
+
+  const themeAttr = theme && theme !== 'auto' ? theme : undefined;
+
+  return (
+    <div className="sak-root" data-sak-theme={themeAttr} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="sak-row">
+        <div className="sak-row" style={{ gap: 8 }}>
+          <span className="sak-avatar-dot" style={{ background: account.avatar_color, width: 12, height: 12 }} />
+          <strong style={{ fontSize: 14 }}>{account.display_name}</strong>
+          <span className="sak-muted">@{account.username}</span>
+          <span className="sak-badge">{isAdmin ? '系统管理员' : '普通成员'}</span>
+        </div>
+        {onLogout ? (
+          <button type="button" className="sak-btn" data-variant="danger" onClick={() => void onLogout()}>
+            退出 / 切换账号
+          </button>
+        ) : null}
+      </div>
+
+      {canAdmin ? (
+        <div className="sak-tabs" role="tablist" aria-label="账号中心视图">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'security'}
+            className="sak-tab"
+            onClick={() => setTab('security')}
+          >
+            我的账号安全
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'members'}
+            className="sak-tab"
+            onClick={() => setTab('members')}
+          >
+            协作成员管理 ({accounts.length})
+          </button>
+        </div>
+      ) : (
+        <div className="sak-alert">
+          权限隔离保护：当前为普通协作成员，仅可管理本人密码与安全设置；新增或管理其他成员请使用管理员账号登录。
+        </div>
+      )}
+
+      {tab === 'security' || !canAdmin ? (
+        <AccountSecurityPanel
+          account={account}
+          minPasswordLength={minPasswordLength}
+          changePassword={changePassword}
+          deleteSelfAccount={deleteSelfAccount}
+          resetLocalState={resetLocalState}
+          theme={theme}
+          disableAutoStyles={true}
+        />
+      ) : (
+        <AccountAdminPanel
+          accounts={accounts}
+          currentAccountId={account.id}
+          minPasswordLength={minPasswordLength}
+          createAccount={adminActions!.createAccount}
+          updateAccount={adminActions!.updateAccount}
+          deleteAccount={adminActions!.deleteAccount}
+          theme={theme}
+          disableAutoStyles={true}
+        />
+      )}
     </div>
   );
 }

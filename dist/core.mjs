@@ -1,5 +1,5 @@
 // packages/core/src/types.ts
-var SIMPLE_ACCOUNT_KIT_VERSION = "1.1.0";
+var SIMPLE_ACCOUNT_KIT_VERSION = "1.2.0";
 var AccountError = class extends Error {
   code;
   detail;

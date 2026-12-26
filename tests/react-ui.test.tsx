@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach } from 'vitest';
 import {
   AccountAdminPanel,
+  AccountCenterPanel,
   AccountSecurityPanel,
   BookSharingModal,
   BookTransferModal,
@@ -190,5 +191,96 @@ describe('simple-account-kit React UI', () => {
     fireEvent.change(screen.getByPlaceholderText('输入 RESET 或 初始化 以确认'), { target: { value: '初始化' } });
     fireEvent.click(screen.getByRole('button', { name: '执行本机初始化' }));
     await waitFor(() => expect(resetLocalState).toHaveBeenCalledWith('初始化'));
+  });
+
+  it('LoginPanel unifies login, register, password/factory reset, quick-select chips & device pairing CTA, and AccountCenterPanel isolates admin tabs', async () => {
+    const login = vi.fn(async () => ({ ok: true }));
+    const register = vi.fn(async () => ({ ok: true }));
+    const resetLocalPassword = vi.fn(async () => ({ ok: true, message: '密码已重置' }));
+    const resetLocalState = vi.fn(async () => ({ ok: true, message: '已初始化' }));
+    const onPair = vi.fn();
+    render(
+      <LoginPanel
+        appName="简账 Ledger"
+        subtitle="多账本智能记账"
+        accounts={accounts}
+        minPasswordLength={4}
+        login={login}
+        register={register}
+        resetLocalPassword={resetLocalPassword}
+        resetLocalState={resetLocalState}
+        logout={() => undefined}
+        onOpenDevicePair={onPair}
+        theme="light"
+      />,
+    );
+    // 1. Login quick-select chip + unified pairing button
+    fireEvent.click(screen.getByRole('button', { name: /刘喆 \(liuzhe\)/ }));
+    expect((screen.getByPlaceholderText('输入账号名') as HTMLInputElement).value).toBe('liuzhe');
+    fireEvent.click(screen.getByRole('button', { name: /新设备首次登录/ }));
+    expect(onPair).toHaveBeenCalledTimes(1);
+
+    // 2. Register tab with password confirmation mismatch guard + valid register
+    fireEvent.click(screen.getByRole('tab', { name: '注册新账号' }));
+    fireEvent.change(screen.getByPlaceholderText('输入账号名'), { target: { value: 'mom' } });
+    fireEvent.change(screen.getByPlaceholderText('请设置至少 4 位密码'), { target: { value: '8888' } });
+    fireEvent.change(screen.getByPlaceholderText('请再次输入密码以防误输'), { target: { value: '9999' } });
+    fireEvent.click(screen.getByRole('button', { name: '注册并登录' }));
+    expect(screen.getByRole('alert').textContent).toContain('不一致');
+    expect(register).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByPlaceholderText('请再次输入密码以防误输'), { target: { value: '8888' } });
+    fireEvent.click(screen.getByRole('button', { name: '注册并登录' }));
+    await waitFor(() => expect(register).toHaveBeenCalledWith({ username: 'mom', password: '8888', display_name: undefined }));
+
+    // 3. Reset tab (admin_auth + factory_reset)
+    fireEvent.click(screen.getByRole('tab', { name: '忘记 / 重置' }));
+    fireEvent.click(screen.getByRole('button', { name: /刘喆 \(liuzhe\)/ }));
+    fireEvent.change(screen.getByPlaceholderText('输入管理员当前密码'), { target: { value: 'admin123' } });
+    fireEvent.change(screen.getByPlaceholderText('请设置至少 4 位密码'), { target: { value: '6666' } });
+    fireEvent.change(screen.getByPlaceholderText('请再次输入密码以防误输'), { target: { value: '6666' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认重置密码' }));
+    await waitFor(() =>
+      expect(resetLocalPassword).toHaveBeenCalledWith({
+        username: 'liuzhe',
+        new_password: '6666',
+        mode: 'admin_auth',
+        admin_password: 'admin123',
+        confirm_phrase: undefined,
+      }),
+    );
+
+    cleanup();
+    // 4. AccountCenterPanel: admin sees both security & members tabs; non-admin sees isolation notice only
+    const adminActions = {
+      createAccount: vi.fn(async () => ({ ok: true })),
+      updateAccount: vi.fn(async () => ({ ok: true })),
+      deleteAccount: vi.fn(async () => ({ ok: true })),
+    };
+    render(
+      <AccountCenterPanel
+        account={accounts[0]}
+        accounts={accounts}
+        changePassword={async () => ({ ok: true })}
+        adminActions={adminActions}
+        theme="light"
+      />,
+    );
+    expect(screen.getByRole('tab', { name: /协作成员管理 \(2\)/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /协作成员管理/ }));
+    expect(screen.getByText('管理员账号总控')).toBeTruthy();
+
+    cleanup();
+    render(
+      <AccountCenterPanel
+        account={accounts[1]}
+        accounts={accounts}
+        changePassword={async () => ({ ok: true })}
+        adminActions={adminActions}
+        theme="light"
+      />,
+    );
+    expect(screen.queryByRole('tab', { name: /协作成员管理/ })).toBeNull();
+    expect(screen.getByText(/权限隔离保护/)).toBeTruthy();
   });
 });

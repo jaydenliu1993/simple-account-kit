@@ -3,7 +3,7 @@
  * Book Sharing, Ownership Transfer & Cross-Book Record Migration Contracts.
  * Zero Node.js or DOM dependencies.
  */
-declare const SIMPLE_ACCOUNT_KIT_VERSION = "1.1.0";
+declare const SIMPLE_ACCOUNT_KIT_VERSION = "1.2.0";
 type AccountErrorCode = 'UNAUTHENTICATED' | 'INVALID_CREDENTIALS' | 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT' | 'VALIDATION_ERROR' | 'KEYRING_LOCKED' | 'CRYPTO_ERROR' | 'CANNOT_DELETE_DEFAULT' | 'LAST_BOOK_PROTECTED';
 declare class AccountError extends Error {
     readonly code: AccountErrorCode;
